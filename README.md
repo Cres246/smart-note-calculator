@@ -25,9 +25,13 @@
 
 ## Screenshots
 
-| Calculator & Notes | Scientific Mode | Math Notebook | History Ledger |
-| :---: | :---: | :---: | :---: |
-| *Coming soon* | *Coming soon* | *Coming soon* | *Coming soon* |
+<p align="center">
+  <!-- Drop your 4 showcase images into screenshots/1.png .. 4.png -->
+  <img src="screenshots/1.png" width="24%" alt="Smart Note Calculator 1" />
+  <img src="screenshots/2.png" width="24%" alt="Smart Note Calculator 2" />
+  <img src="screenshots/3.png" width="24%" alt="Smart Note Calculator 3" />
+  <img src="screenshots/4.png" width="24%" alt="Smart Note Calculator 4" />
+</p>
 
 ---
 
