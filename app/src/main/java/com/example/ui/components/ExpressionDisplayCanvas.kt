@@ -1123,7 +1123,6 @@ fun ExpressionDisplayCanvas(
                                                         },
                                                         onTokenSingleTap = onTokenSingleTap,
                                                         onTokenLongPress = onLongPressWithHaptic,
-                                                        onOpenCategoryPicker = onOpenCategoryPicker,
                                                         modifier = Modifier.align(Alignment.Bottom)
                                                     )
                                                 }
@@ -1211,8 +1210,7 @@ fun ExpressionDisplayCanvas(
                                 highlightedId = detailTokenId ?: editingNoteTokenId,
                                 onMoveCursor = onMoveCursorWithHaptic,
                                 onSingleTap = onTokenSingleTap,
-                                onLongPress = onLongPressWithHaptic,
-                                onOpenCategoryPicker = onOpenCategoryPicker
+                                onLongPress = onLongPressWithHaptic
                             )
                         }
                     }
@@ -1382,7 +1380,7 @@ fun ExpressionDisplayCanvas(
                     onLiveChange = { label, detail ->
                         onLiveTokenAnnotation(token.id, label, detail)
                     },
-                    onTapCategory = { noteLabel, currentCatId ->
+                    onLongPressCategory = { noteLabel, currentCatId ->
                         onOpenCategoryPicker(noteLabel, currentCatId, token.id)
                     },
                     onClose = { label, detail ->
@@ -1404,7 +1402,6 @@ private fun AnnotatedNumberAtomicChip(
     onPlaceCursorInNumber: (rawOffset: Int) -> Unit,
     onTokenSingleTap: (Long) -> Unit,
     onTokenLongPress: (Long) -> Unit,
-    onOpenCategoryPicker: (noteLabel: String, currentCategoryId: String, tokenId: Long?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val formatted = remember(token.rawValue) {
@@ -1439,12 +1436,9 @@ private fun AnnotatedNumberAtomicChip(
     var textLayoutResult by remember(token.id, formatted) { mutableStateOf<TextLayoutResult?>(null) }
     val currentRaw by rememberUpdatedState(token.rawValue)
     val currentFormatted by rememberUpdatedState(formatted)
-    val currentLabel by rememberUpdatedState(token.label)
-    val currentCategoryId by rememberUpdatedState(token.categoryId)
     val currentOnPlaceCursor by rememberUpdatedState(onPlaceCursorInNumber)
     val currentOnSingleTap by rememberUpdatedState(onTokenSingleTap)
     val currentOnLongPress by rememberUpdatedState(onTokenLongPress)
-    val currentOnOpenCategoryPicker by rememberUpdatedState(onOpenCategoryPicker)
 
     Column(
         modifier = modifier
@@ -1462,99 +1456,69 @@ private fun AnnotatedNumberAtomicChip(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Refined editorial serif label perched crisply ABOVE the number:
-        // single tap on the category emoji opens the category picker directly;
-        // single tap on the note label opens the full detail card; 150ms long press edits the note.
+        // single tap opens the full detail card; 150ms long press edits the note.
         if (hasLabel || hasDetail) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 2.dp)
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .semantics {
+                        onClick {
+                            currentOnSingleTap(token.id)
+                            true
+                        }
+                        onLongClick {
+                            currentOnLongPress(token.id)
+                            true
+                        }
+                    }
+                    .tapOrTimedLongPress(
+                        key = token.id,
+                        scope = gestureScope,
+                        onTap = { currentOnSingleTap(token.id) },
+                        onLongPress = { currentOnLongPress(token.id) }
+                    )
+                    .padding(horizontal = 2.dp)
             ) {
                 if (hasLabel && categoryEmoji.isNotEmpty()) {
+                    Text(
+                        text = categoryEmoji,
+                        fontSize = 13.5.sp,
+                        lineHeight = 16.sp,
+                        modifier = Modifier.padding(end = 3.dp)
+                    )
+                }
+                if (hasLabel) {
+                    Text(
+                        text = token.label,
+                        fontFamily = EditorialFontFamily,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.15).sp,
+                        color = LabelInkDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        lineHeight = 18.sp
+                    )
+                } else {
+                    Text(
+                        text = stringResource(id = R.string.lcd_badge_noted),
+                        fontFamily = EditorialFontFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = LabelInkDark.copy(alpha = 0.82f),
+                        lineHeight = 15.sp
+                    )
+                }
+                if (hasDetail) {
+                    Spacer(modifier = Modifier.width(3.dp))
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .semantics {
-                                onClick {
-                                    currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
-                                    true
-                                }
-                                onLongClick {
-                                    currentOnLongPress(token.id)
-                                    true
-                                }
-                            }
-                            .tapOrTimedLongPress(
-                                key = Pair(token.id, token.categoryId),
-                                scope = gestureScope,
-                                onTap = {
-                                    currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
-                                },
-                                onLongPress = { currentOnLongPress(token.id) }
-                            )
-                            .padding(end = 3.dp)
-                            .testTag("lcd_token_category_emoji_${token.id}"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = categoryEmoji,
-                            fontSize = 13.5.sp,
-                            lineHeight = 16.sp
-                        )
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .semantics {
-                            onClick {
-                                currentOnSingleTap(token.id)
-                                true
-                            }
-                            onLongClick {
-                                currentOnLongPress(token.id)
-                                true
-                            }
-                        }
-                        .tapOrTimedLongPress(
-                            key = token.id,
-                            scope = gestureScope,
-                            onTap = { currentOnSingleTap(token.id) },
-                            onLongPress = { currentOnLongPress(token.id) }
-                        )
-                ) {
-                    if (hasLabel) {
-                        Text(
-                            text = token.label,
-                            fontFamily = EditorialFontFamily,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = (-0.15).sp,
-                            color = LabelInkDark,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            lineHeight = 18.sp
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(id = R.string.lcd_badge_noted),
-                            fontFamily = EditorialFontFamily,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = LabelInkDark.copy(alpha = 0.82f),
-                            lineHeight = 15.sp
-                        )
-                    }
-                    if (hasDetail) {
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(DetailDotShape)
-                                .background(TerracottaAccent)
-                        )
-                    }
+                            .size(5.dp)
+                            .clip(DetailDotShape)
+                            .background(TerracottaAccent)
+                    )
                 }
             }
         }
@@ -1817,14 +1781,12 @@ private fun LedgerTapeColumn(
     highlightedId: Long?,
     onMoveCursor: (ExprCursor) -> Unit,
     onSingleTap: (Long) -> Unit,
-    onLongPress: (Long) -> Unit,
-    onOpenCategoryPicker: (noteLabel: String, currentCategoryId: String, tokenId: Long?) -> Unit
+    onLongPress: (Long) -> Unit
 ) {
     val gestureScope = rememberCoroutineScope()
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnMoveCursor by rememberUpdatedState(onMoveCursor)
-    val currentOnOpenCategoryPicker by rememberUpdatedState(onOpenCategoryPicker)
 
     // Group leading operator with its following number for clean ledger lines
     val rows = remember(tokens) {
@@ -1879,8 +1841,6 @@ private fun LedgerTapeColumn(
                     var numLayout by remember(token.id, formatted) { mutableStateOf<TextLayoutResult?>(null) }
                     val currentRaw by rememberUpdatedState(token.rawValue)
                     val currentFormatted by rememberUpdatedState(formatted)
-                    val currentLabel by rememberUpdatedState(token.label)
-                    val currentCategoryId by rememberUpdatedState(token.categoryId)
                     val rowVeil = if (isSelected) ChipSelectedVeilBrush else LedgerDefaultVeilBrush
 
                     Row(
@@ -1905,18 +1865,28 @@ private fun LedgerTapeColumn(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .semantics {
+                                    onClick {
+                                        currentOnSingleTap(token.id)
+                                        true
+                                    }
+                                    onLongClick {
+                                        currentOnLongPress(token.id)
+                                        true
+                                    }
+                                }
+                                .tapOrTimedLongPress(
+                                    key = token.id,
+                                    scope = gestureScope,
+                                    onTap = { currentOnSingleTap(token.id) },
+                                    onLongPress = { currentOnLongPress(token.id) }
+                                )
                         ) {
                             val singlePrefixOp = MathOp.fromSymbol(prefix.trim())
                             Box(
-                                modifier = Modifier
-                                    .width(24.dp)
-                                    .tapOrTimedLongPress(
-                                        key = Pair(token.id, "prefix"),
-                                        scope = gestureScope,
-                                        onTap = { currentOnSingleTap(token.id) },
-                                        onLongPress = { currentOnLongPress(token.id) }
-                                    ),
+                                modifier = Modifier.width(24.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (singlePrefixOp != null) {
@@ -1943,35 +1913,11 @@ private fun LedgerTapeColumn(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (token.categoryId.isNotEmpty()) {
                                             val emoji = CategoryCatalog.byId(token.categoryId).emoji
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(4.dp))
-                                                    .semantics {
-                                                        onClick {
-                                                            currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
-                                                            true
-                                                        }
-                                                        onLongClick {
-                                                            currentOnLongPress(token.id)
-                                                            true
-                                                        }
-                                                    }
-                                                    .tapOrTimedLongPress(
-                                                        key = Pair(token.id, token.categoryId),
-                                                        scope = gestureScope,
-                                                        onTap = {
-                                                            currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
-                                                        },
-                                                        onLongPress = { currentOnLongPress(token.id) }
-                                                    )
-                                                    .padding(end = 4.dp)
-                                                    .testTag("lcd_ledger_category_emoji_${token.id}")
-                                            ) {
-                                                Text(
-                                                    text = emoji,
-                                                    fontSize = 15.sp
-                                                )
-                                            }
+                                            Text(
+                                                text = emoji,
+                                                fontSize = 15.sp,
+                                                modifier = Modifier.padding(end = 4.dp)
+                                            )
                                         }
                                         Text(
                                             text = token.label,
@@ -1982,24 +1928,7 @@ private fun LedgerTapeColumn(
                                             color = LabelInkDark,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .semantics {
-                                                    onClick {
-                                                        currentOnSingleTap(token.id)
-                                                        true
-                                                    }
-                                                    onLongClick {
-                                                        currentOnLongPress(token.id)
-                                                        true
-                                                    }
-                                                }
-                                                .tapOrTimedLongPress(
-                                                    key = token.id,
-                                                    scope = gestureScope,
-                                                    onTap = { currentOnSingleTap(token.id) },
-                                                    onLongPress = { currentOnLongPress(token.id) }
-                                                )
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                 } else {
@@ -2012,24 +1941,7 @@ private fun LedgerTapeColumn(
                                         color = GraphiteMuted.copy(alpha = 0.7f),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .semantics {
-                                                onClick {
-                                                    currentOnSingleTap(token.id)
-                                                    true
-                                                }
-                                                onLongClick {
-                                                    currentOnLongPress(token.id)
-                                                    true
-                                                }
-                                            }
-                                            .tapOrTimedLongPress(
-                                                key = token.id,
-                                                scope = gestureScope,
-                                                onTap = { currentOnSingleTap(token.id) },
-                                                onLongPress = { currentOnLongPress(token.id) }
-                                            )
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                                 if (token.detailNote.isNotBlank()) {
@@ -2040,14 +1952,7 @@ private fun LedgerTapeColumn(
                                         color = GraphiteMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .tapOrTimedLongPress(
-                                                key = Pair(token.id, "detail"),
-                                                scope = gestureScope,
-                                                onTap = { currentOnSingleTap(token.id) },
-                                                onLongPress = { currentOnLongPress(token.id) }
-                                            )
+                                        modifier = Modifier.fillMaxWidth()
                                     )
                                 }
                             }
@@ -2147,12 +2052,11 @@ private fun LedgerTapeColumn(
 
 /**
  * Clean note detail card shown inside the full-screen modal barrier in DeskWorkspaceScreen.
- * Dismissed by tapping outside; tapping the category badge opens the 19-category picker to teach/override.
+ * Dismissed by tapping outside; displays the note's category badge read-only.
  */
 @Composable
 fun TokenDetailPopover(
     token: ExprToken.NumberToken,
-    onTapCategory: (noteLabel: String, currentCategoryId: String, tokenId: Long) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val isTurkish = AppLocale.isTurkish(LocalContext.current)
@@ -2190,9 +2094,6 @@ fun TokenDetailPopover(
                         .clip(RoundedCornerShape(9.dp))
                         .background(accent.copy(alpha = 0.12f))
                         .border(0.9.dp, accent.copy(alpha = 0.42f), RoundedCornerShape(9.dp))
-                        .clickable {
-                            onTapCategory(token.label, catMeta.id, token.id)
-                        }
                         .padding(horizontal = 9.dp, vertical = 4.dp)
                         .testTag("token_detail_category_pill"),
                     verticalAlignment = Alignment.CenterVertically
@@ -2205,13 +2106,6 @@ fun TokenDetailPopover(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = accent
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "· ${stringResource(id = R.string.category_tap_to_change)}",
-                        fontFamily = PlusJakartaFontFamily,
-                        fontSize = 10.5.sp,
-                        color = GraphiteMuted
                     )
                 }
             }
@@ -2240,13 +2134,15 @@ fun TokenDetailPopover(
 private fun DirectTokenNoteEditor(
     token: ExprToken.NumberToken,
     onLiveChange: (label: String, detailNote: String) -> Unit,
-    onTapCategory: (noteLabel: String, currentCategoryId: String) -> Unit,
+    onLongPressCategory: (noteLabel: String, currentCategoryId: String) -> Unit,
     onClose: (label: String, detailNote: String) -> Unit
 ) {
     var labelText by remember(token.id) { mutableStateOf(token.label) }
     var detailText by remember(token.id) { mutableStateOf(token.detailNote) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
+    val gestureScope = rememberCoroutineScope()
     val isTurkish = AppLocale.isTurkish(LocalContext.current)
     val liveCategory = remember(token.categoryId, labelText) {
         if (labelText.isNotBlank() && token.categoryId.isNotEmpty()) {
@@ -2255,6 +2151,9 @@ private fun DirectTokenNoteEditor(
             null
         }
     }
+    val currentLabelText by rememberUpdatedState(labelText)
+    val currentLiveCategoryId by rememberUpdatedState(liveCategory?.id.orEmpty())
+    val currentOnLongPressCategory by rememberUpdatedState(onLongPressCategory)
 
     // Long-press immediately focuses input and pops open the soft keyboard!
     LaunchedEffect(token.id) {
@@ -2307,10 +2206,28 @@ private fun DirectTokenNoteEditor(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(accent.copy(alpha = 0.13f))
                                 .border(0.85.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                .clickable {
-                                    keyboardController?.hide()
-                                    onTapCategory(labelText, liveCategory.id)
+                                .semantics {
+                                    onLongClick {
+                                        if (currentLiveCategoryId.isNotEmpty()) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            keyboardController?.hide()
+                                            currentOnLongPressCategory(currentLabelText, currentLiveCategoryId)
+                                        }
+                                        true
+                                    }
                                 }
+                                .tapOrTimedLongPress(
+                                    key = token.id,
+                                    scope = gestureScope,
+                                    onTap = {},
+                                    onLongPress = {
+                                        if (currentLiveCategoryId.isNotEmpty()) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            keyboardController?.hide()
+                                            currentOnLongPressCategory(currentLabelText, currentLiveCategoryId)
+                                        }
+                                    }
+                                )
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                 .testTag("note_editor_category_pill"),
                             verticalAlignment = Alignment.CenterVertically

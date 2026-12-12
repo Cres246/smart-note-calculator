@@ -96,7 +96,7 @@ private val ArchiveSumMc = MathContext(64, RoundingMode.HALF_UP)
 /**
  * Dedicated "İsim Arşivi" modal menu opened from the discreet top-right button on the calculator.
  * Displays every name/label ever written above numbers on this device, with auto-assigned category
- * emoji (tappable to correct & learn), category filter strip with category totals, usage count,
+ * emoji, category filter strip with category totals, usage count,
  * BigDecimal spending totals, latest date, and tap-to-filter in History Notebook.
  */
 @Composable
@@ -104,7 +104,6 @@ fun LabelArchiveModal(
     items: List<LabelArchiveSummary>,
     learnedOverrideCount: Int = 0,
     onSelectLabel: (String) -> Unit,
-    onChangeCategory: (label: String, currentCategoryId: String) -> Unit = { _, _ -> },
     onResetLearnedCategories: () -> Unit = {},
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -491,10 +490,7 @@ fun LabelArchiveModal(
                         items(filteredItems, key = { it.normalizedKey }) { item ->
                             LabelArchiveRow(
                                 item = item,
-                                onClick = { onSelectLabel(item.displayLabel) },
-                                onTapCategoryBadge = {
-                                    onChangeCategory(item.displayLabel, item.categoryId)
-                                }
+                                onClick = { onSelectLabel(item.displayLabel) }
                             )
                         }
                     }
@@ -507,8 +503,7 @@ fun LabelArchiveModal(
 @Composable
 private fun LabelArchiveRow(
     item: LabelArchiveSummary,
-    onClick: () -> Unit,
-    onTapCategoryBadge: () -> Unit
+    onClick: () -> Unit
 ) {
     val isTurkish = AppLocale.isTurkish(LocalContext.current)
     val dateLabel = remember(item.lastUsedAtMillis, isTurkish) {
@@ -547,7 +542,7 @@ private fun LabelArchiveRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Live auto-categorized emoji badge — tap directly to correct & permanently learn!
+            // Auto-categorized emoji badge (read-only; category changes happen via long-press inside the note editor)
             Box(
                 modifier = Modifier
                     .size(38.dp)
@@ -558,7 +553,6 @@ private fun LabelArchiveRow(
                         color = catColor.copy(alpha = if (item.isUserOverridden) 0.72f else 0.36f),
                         shape = RoundedCornerShape(11.dp)
                     )
-                    .clickable(onClick = onTapCategoryBadge)
                     .testTag("label_archive_emoji_${item.normalizedKey}"),
                 contentAlignment = Alignment.Center
             ) {
