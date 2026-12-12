@@ -126,11 +126,11 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-// Two-layer feathered bright-white ruled notebook cards: brighter luminous white concentrated
-// through the card center, tapering down cleanly toward the edges and deeply fading near the
-// corners & ruled lines so the notebook's ruled lines stay prominently visible.
-private val WhiterCardOuterTint = Color(0x9AFFFFFF)
-private val WhiterCardCoreTint = Color(0xCCFFFFFF)
+// Two-layer feathered bright-white ruled notebook cards: luminous crisp white concentrated
+// through the card center, tapering softly toward the edges and dissolving deeply near the
+// corners & ruled lines so the notebook's blue ruled lines stay prominently visible.
+private val WhiterCardOuterTint = Color(0xBDFFFFFF)
+private val WhiterCardCoreTint = Color(0xFAFFFFFF)
 private val PaperTabWash = Color(0x38FFFFFF)
 private val PaperTabHairline = Color(0x4A6D665B)
 private val LedgerRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.44f)
@@ -384,7 +384,9 @@ fun HistoryNotebookSurface(
     onDeleteEntry: (entry: HistoryEntity) -> Unit,
     onOpenDeletedHistory: () -> Unit,
     onExportBackup: () -> Unit,
+    onImportBackup: (() -> Unit)? = null,
     onReturnToCalculator: () -> Unit,
+    isHistoryActive: Boolean = true,
     listState: LazyListState = rememberLazyListState(),
     categoriesListState: LazyListState = rememberLazyListState(),
     categoryDetailListState: LazyListState = rememberLazyListState(),
@@ -408,6 +410,23 @@ fun HistoryNotebookSurface(
 
     var isSearchFocused by remember { mutableStateOf(false) }
     var showDatePickerDialog by remember { mutableStateOf(false) }
+    var expandedDetailEntryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var leftHistorySinceExpand by remember { mutableStateOf(false) }
+    LaunchedEffect(isHistoryActive) {
+        if (!isHistoryActive) {
+            if (expandedDetailEntryIds.isNotEmpty()) {
+                leftHistorySinceExpand = true
+            }
+        } else if (leftHistorySinceExpand) {
+            expandedDetailEntryIds = emptySet()
+            leftHistorySinceExpand = false
+        }
+    }
+    val onExpandCardDetail = remember {
+        { entryId: Long ->
+            expandedDetailEntryIds = expandedDetailEntryIds + entryId
+        }
+    }
 
     // Scroll back to newest bottom item ONLY when the user actively changes search/date filters,
     // never on initial mount — preserving manual scroll position across Calculator <-> History visits!
@@ -1215,6 +1234,8 @@ fun HistoryNotebookSurface(
                                     ) { model ->
                                         LedgerHistoryCard(
                                             model = model,
+                                            isDetailExpanded = model.entry.id in expandedDetailEntryIds,
+                                            onExpandDetail = onExpandCardDetail,
                                             lineDp = lineDp,
                                             twoLinesDp = twoLinesDp,
                                             linePx = linePxInt,
@@ -1307,6 +1328,8 @@ fun HistoryNotebookSurface(
                                     ) { model ->
                                         LedgerHistoryCard(
                                             model = model,
+                                            isDetailExpanded = model.entry.id in expandedDetailEntryIds,
+                                            onExpandDetail = onExpandCardDetail,
                                             lineDp = lineDp,
                                             twoLinesDp = twoLinesDp,
                                             linePx = linePxInt,
@@ -1336,7 +1359,13 @@ fun HistoryNotebookSurface(
                                     },
                                     listLines = listLines,
                                     listHeightDp = listHeightDp,
-                                    lineDp = lineDp
+                                    lineDp = lineDp,
+                                    actionLabel = if (!hasActiveFilter && onImportBackup != null) {
+                                        stringResource(id = R.string.history_restore_from_documents)
+                                    } else {
+                                        null
+                                    },
+                                    onActionClick = if (!hasActiveFilter) onImportBackup else null
                                 )
                             } else {
                                 LazyColumn(
@@ -1355,6 +1384,8 @@ fun HistoryNotebookSurface(
                                     ) { model ->
                                         LedgerHistoryCard(
                                             model = model,
+                                            isDetailExpanded = model.entry.id in expandedDetailEntryIds,
+                                            onExpandDetail = onExpandCardDetail,
                                             lineDp = lineDp,
                                             twoLinesDp = twoLinesDp,
                                             linePx = linePxInt,
@@ -1544,9 +1575,11 @@ private fun LedgerEmptyPlaceholder(
     message: String,
     listLines: Int,
     listHeightDp: Dp,
-    lineDp: Dp
+    lineDp: Dp,
+    actionLabel: String? = null,
+    onActionClick: (() -> Unit)? = null
 ) {
-    val emptyTopLines = ((listLines - 1) / 2).coerceAtLeast(1)
+    val emptyTopLines = ((listLines - if (actionLabel != null) 3 else 1) / 2).coerceAtLeast(1)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1566,6 +1599,26 @@ private fun LedgerEmptyPlaceholder(
                 style = EmptyPlaceholderStyle,
                 maxLines = 1
             )
+        }
+        if (actionLabel != null && onActionClick != null) {
+            Spacer(modifier = Modifier.height(lineDp))
+            Box(
+                modifier = Modifier
+                    .height(lineDp)
+                    .clip(SmallTabShape)
+                    .background(PaperTabWash)
+                    .border(0.8.dp, FountainPenBlue.copy(alpha = 0.42f), SmallTabShape)
+                    .clickable(onClick = onActionClick)
+                    .padding(horizontal = 12.dp)
+                    .testTag("history_empty_restore_backup_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = actionLabel,
+                    style = CompactHeaderBtnStyleBlue,
+                    maxLines = 1
+                )
+            }
         }
     }
 }
@@ -1631,7 +1684,7 @@ private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWith
     val step = linePx.coerceAtLeast(1).toFloat()
 
     // Outer gentle fade: wide soft dissolve near corners and top/bottom ruled lines
-    val outerInsetX = 4.5.dp.toPx()
+    val outerInsetX = 4.8.dp.toPx()
     val outerInsetY = 5.8.dp.toPx()
     val outerCornerPx = 15.dp.toPx()
     val outerWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
@@ -1639,13 +1692,13 @@ private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWith
         maskFilter = BlurMaskFilter(10.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
     }
 
-    // Inner bright core: boosts whiteness through the middle where text sits while staying well back from corners/lines
-    val coreInsetX = 11.dp.toPx()
-    val coreInsetY = 8.dp.toPx()
+    // Inner bright core: boosts whiteness strongly through the middle where text sits while staying well back from corners/lines
+    val coreInsetX = 9.5.dp.toPx()
+    val coreInsetY = 7.2.dp.toPx()
     val coreCornerPx = 16.dp.toPx()
     val coreWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         color = WhiterCardCoreTint.toArgb()
-        maskFilter = BlurMaskFilter(9.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+        maskFilter = BlurMaskFilter(8.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
     }
 
     // Feathered horizontal blue rule overlay keeping lines crisp across the bright white center
@@ -1653,8 +1706,8 @@ private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWith
     val cardRuleBrush = Brush.horizontalGradient(
         colorStops = arrayOf(
             0.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f),
-            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.45f),
-            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.45f),
+            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.49f),
+            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.49f),
             1.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f)
         )
     )
@@ -1989,6 +2042,8 @@ private fun LedgerAutoCategoryCard(
 @Composable
 private fun LedgerHistoryCard(
     model: HistoryCardUiModel,
+    isDetailExpanded: Boolean,
+    onExpandDetail: (Long) -> Unit,
     lineDp: Dp,
     twoLinesDp: Dp,
     linePx: Int,
@@ -2019,10 +2074,10 @@ private fun LedgerHistoryCard(
 
     val cardGestureScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    var isHoldingDetail by remember(entry.id) { mutableStateOf(false) }
 
     // Softly feathered bright-white ruled notebook paper card locked to exact 24dp ruled lines.
-    // Tap loads into calculator; unified 150ms hold reveals how chained results were calculated.
+    // Tap loads into calculator; unified 150ms long-press reveals calculation details persistently
+    // until returning to the calculator and reopening History.
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2037,12 +2092,10 @@ private fun LedgerHistoryCard(
                 onLongPress = {
                     if (model.detailNotesLine.isNotBlank()) {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        isHoldingDetail = true
+                        onExpandDetail(entry.id)
                     }
                 },
-                onLongPressRelease = {
-                    isHoldingDetail = false
-                }
+                onLongPressRelease = null
             )
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
@@ -2322,8 +2375,9 @@ private fun LedgerHistoryCard(
                 }
             }
 
-            // Calculation-detail notes row: revealed ONLY while holding the card (unified 150ms long-press)
-            if (isHoldingDetail && model.detailNotesLine.isNotBlank()) {
+            // Calculation-detail notes row: revealed persistently on unified 150ms long-press
+            // until returning to the calculator and reopening History.
+            if (isDetailExpanded && model.detailNotesLine.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()

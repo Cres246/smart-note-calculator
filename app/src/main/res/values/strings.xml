@@ -149,6 +149,7 @@
     <string name="history_date_clear">Clear</string>
     <string name="history_date_apply">Apply</string>
     <string name="history_empty">Ledger is empty</string>
+    <string name="history_restore_from_documents">Restore from Documents backup</string>
     <string name="history_no_matches">No records found</string>
     <string name="history_back_button">Back to Calculator</string>
     <string name="history_badge_calc">Calc</string>

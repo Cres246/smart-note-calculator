@@ -52,6 +52,10 @@ class DocumentsSyncManager(context: Context) {
         prefs.edit().putLong(KEY_LAST_IMPORTED_HASH, hash).apply()
     }
 
+    fun rememberSafBackupUri(uri: Uri) {
+        prefs.edit().putString(KEY_SAF_BACKUP_URI, uri.toString()).apply()
+    }
+
     /**
      * Checks whether a live, non-trashed, non-empty `NotluHesap_Gecmis*.txt` file currently exists
      * in the designated `Documents/` folder. Used on app launch & resume to detect when the user
@@ -79,8 +83,14 @@ class DocumentsSyncManager(context: Context) {
                     val hasPublicFile = runCatching {
                         @Suppress("DEPRECATION")
                         val publicDocsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-                        publicDocsDir != null && publicDocsDir.isDirectory && publicDocsDir.canRead() &&
-                            (publicDocsDir.listFiles()?.any { it.isFile && it.length() > 0L && isLedgerFileName(it.name) } == true)
+                        publicDocsDir != null && publicDocsDir.isDirectory && (
+                            (publicDocsDir.canRead() &&
+                                publicDocsDir.listFiles()?.any { it.isFile && it.length() > 0L && isLedgerFileName(it.name) } == true) ||
+                                KNOWN_SYNC_FILE_NAMES.any { name ->
+                                    val f = File(publicDocsDir, name)
+                                    f.isFile && f.canRead() && f.length() > 0L
+                                }
+                            )
                     }.getOrDefault(false)
                     hasPublicFile
                 } else {
@@ -106,6 +116,24 @@ class DocumentsSyncManager(context: Context) {
                     collectMediaStoreFileCandidatesQ(candidates)
                 }
 
+                // Persisted SAF document URI (when user previously picked a backup via SAF)
+                val savedSafUriString = prefs.getString(KEY_SAF_BACKUP_URI, null)
+                if (!savedSafUriString.isNullOrBlank()) {
+                    val safUri = runCatching { Uri.parse(savedSafUriString) }.getOrNull()
+                    if (safUri != null) {
+                        val modMillis = queryUriModifiedMillis(safUri)
+                        candidates.add(
+                            FileCandidate(
+                                displayName = SYNC_FILE_NAME,
+                                lastModifiedMillis = modMillis,
+                                locationLabel = PUBLIC_LOCATION_LABEL,
+                                mediaStoreUri = null,
+                                read = { readTextFromUri(safUri) }
+                            )
+                        )
+                    }
+                }
+
                 // App-scoped Documents directory (always zero-permission across all API levels)
                 val appDocsDir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)
                 if (appDocsDir != null && appDocsDir.isDirectory) {
@@ -115,22 +143,32 @@ class DocumentsSyncManager(context: Context) {
                 // Legacy filesDir fallback
                 collectDirectoryCandidates(appContext.filesDir, candidates)
 
-                // Public Documents directory fallback (safe no-op if Scoped Storage blocks direct File access)
+                // Public Documents & Downloads direct-path fallback (probes known filenames even if OEM blocks listFiles())
                 runCatching {
                     @Suppress("DEPRECATION")
                     val publicDocsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
-                    if (publicDocsDir != null && publicDocsDir.isDirectory && publicDocsDir.canRead()) {
-                        collectDirectoryCandidates(publicDocsDir, candidates)
+                    if (publicDocsDir != null && publicDocsDir.isDirectory) {
+                        collectDirectoryCandidates(publicDocsDir, candidates, probeKnownNames = true)
+                    }
+                }
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val publicDownloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    if (publicDownloadsDir != null && publicDownloadsDir.isDirectory) {
+                        collectDirectoryCandidates(publicDownloadsDir, candidates, probeKnownNames = true)
                     }
                 }
 
-                // Try newest candidate first until one yields readable non-blank text
+                // Try newest candidate first until one yields readable, genuinely importable ledger/JSON content
                 val ordered = candidates.sortedByDescending { it.lastModifiedMillis }
                 for (cand in ordered) {
                     val text = runCatching { cand.read() }.getOrNull()
-                    if (!text.isNullOrBlank()) {
+                    if (!text.isNullOrBlank() && hasImportableContent(text)) {
                         // Cache discovered primary MediaStore URI so post-Clear-Data sync reuses it in place
-                        if (cand.mediaStoreUri != null && cand.displayName.equals(SYNC_FILE_NAME, ignoreCase = true)) {
+                        if (cand.mediaStoreUri != null &&
+                            cand.locationLabel.startsWith("Documents/", ignoreCase = true) &&
+                            isPrimaryOrIndexedSyncFileName(cand.displayName)
+                        ) {
                             if (prefs.getString(KEY_SYNC_URI, null).isNullOrBlank()) {
                                 prefs.edit().putString(KEY_SYNC_URI, cand.mediaStoreUri.toString()).apply()
                             }
@@ -180,19 +218,45 @@ class DocumentsSyncManager(context: Context) {
         val read: () -> String?
     )
 
-    private fun collectDirectoryCandidates(dir: File, out: MutableList<FileCandidate>) {
-        val files = runCatching { dir.listFiles() }.getOrNull() ?: return
-        for (file in files) {
-            if (file.isFile && file.canRead() && file.length() > 0L && isLedgerFileName(file.name)) {
-                val targetFile = file
-                out.add(
-                    FileCandidate(
-                        displayName = targetFile.name,
-                        lastModifiedMillis = targetFile.lastModified(),
-                        locationLabel = "Documents/${targetFile.name}",
-                        read = { targetFile.readText(Charsets.UTF_8) }
+    private fun collectDirectoryCandidates(
+        dir: File,
+        out: MutableList<FileCandidate>,
+        probeKnownNames: Boolean = false
+    ) {
+        val seenPaths = HashSet<String>()
+        val files = runCatching { if (dir.canRead()) dir.listFiles() else null }.getOrNull()
+        if (files != null) {
+            for (file in files) {
+                if (file.isFile && file.canRead() && file.length() > 0L && isLedgerFileName(file.name)) {
+                    val pathKey = file.absolutePath
+                    if (seenPaths.add(pathKey)) {
+                        val targetFile = file
+                        out.add(
+                            FileCandidate(
+                                displayName = targetFile.name,
+                                lastModifiedMillis = targetFile.lastModified(),
+                                locationLabel = "${dir.name}/${targetFile.name}",
+                                read = { targetFile.readText(Charsets.UTF_8) }
+                            )
+                        )
+                    }
+                }
+            }
+        }
+        if (probeKnownNames) {
+            for (name in KNOWN_SYNC_FILE_NAMES) {
+                val targetFile = File(dir, name)
+                val pathKey = targetFile.absolutePath
+                if (seenPaths.add(pathKey) && targetFile.isFile && targetFile.canRead() && targetFile.length() > 0L) {
+                    out.add(
+                        FileCandidate(
+                            displayName = targetFile.name,
+                            lastModifiedMillis = targetFile.lastModified(),
+                            locationLabel = "${dir.name}/${targetFile.name}",
+                            read = { targetFile.readText(Charsets.UTF_8) }
+                        )
                     )
-                )
+                }
             }
         }
     }
@@ -200,11 +264,12 @@ class DocumentsSyncManager(context: Context) {
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun collectMediaStoreFileCandidatesQ(out: MutableList<FileCandidate>) {
         val resolver = appContext.contentResolver
-        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        val filesCollection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
-            MediaStore.MediaColumns.DATE_MODIFIED
+            MediaStore.MediaColumns.DATE_MODIFIED,
+            MediaStore.MediaColumns.RELATIVE_PATH
         )
         val notTrashedClause = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             " AND ${MediaStore.MediaColumns.IS_TRASHED} = 0"
@@ -212,19 +277,24 @@ class DocumentsSyncManager(context: Context) {
             ""
         }
         val selection = "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?) AND " +
-            "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)" +
+            "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+            "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
+            "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)" +
             notTrashedClause
         val selectionArgs = arrayOf(
             SYNC_FILE_NAME,
             "$SYNC_FILE_PREFIX%.txt",
             "${Environment.DIRECTORY_DOCUMENTS}/",
             Environment.DIRECTORY_DOCUMENTS,
-            "${Environment.DIRECTORY_DOCUMENTS}/%"
+            "${Environment.DIRECTORY_DOCUMENTS}/%",
+            "${Environment.DIRECTORY_DOWNLOADS}/",
+            Environment.DIRECTORY_DOWNLOADS,
+            "${Environment.DIRECTORY_DOWNLOADS}/%"
         )
         val seenUris = HashSet<String>()
         runCatching {
             resolver.query(
-                collection,
+                filesCollection,
                 projection,
                 selection,
                 selectionArgs,
@@ -234,17 +304,52 @@ class DocumentsSyncManager(context: Context) {
                     val id = cursor.getLong(0)
                     val name = cursor.getString(1) ?: SYNC_FILE_NAME
                     val modSec = cursor.getLong(2)
-                    val uri = ContentUris.withAppendedId(collection, id)
+                    val relPath = cursor.getString(3).orEmpty().trimEnd('/')
+                    val folderLabel = if (relPath.isNotBlank()) relPath else Environment.DIRECTORY_DOCUMENTS
+                    val uri = ContentUris.withAppendedId(filesCollection, id)
                     seenUris.add(uri.toString())
                     out.add(
                         FileCandidate(
                             displayName = name,
                             lastModifiedMillis = modSec * 1000L,
-                            locationLabel = "Documents/$name",
+                            locationLabel = "$folderLabel/$name",
                             mediaStoreUri = uri,
                             read = { readTextFromUri(uri) }
                         )
                     )
+                }
+            }
+        }
+        // Secondary MediaStore.Downloads probe in case user moved/exported their ledger into Downloads/
+        val downloadsCollection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL)
+        runCatching {
+            resolver.query(
+                downloadsCollection,
+                arrayOf(
+                    MediaStore.MediaColumns._ID,
+                    MediaStore.MediaColumns.DISPLAY_NAME,
+                    MediaStore.MediaColumns.DATE_MODIFIED
+                ),
+                "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)$notTrashedClause",
+                arrayOf(SYNC_FILE_NAME, "$SYNC_FILE_PREFIX%.txt"),
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${MediaStore.MediaColumns._ID} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    val name = cursor.getString(1) ?: SYNC_FILE_NAME
+                    val modSec = cursor.getLong(2)
+                    val uri = ContentUris.withAppendedId(downloadsCollection, id)
+                    if (seenUris.add(uri.toString())) {
+                        out.add(
+                            FileCandidate(
+                                displayName = name,
+                                lastModifiedMillis = modSec * 1000L,
+                                locationLabel = "${Environment.DIRECTORY_DOWNLOADS}/$name",
+                                mediaStoreUri = null,
+                                read = { readTextFromUri(uri) }
+                            )
+                        )
+                    }
                 }
             }
         }
@@ -336,6 +441,22 @@ class DocumentsSyncManager(context: Context) {
             (name.startsWith(SYNC_FILE_PREFIX, ignoreCase = true) && name.endsWith(".txt", ignoreCase = true))
     }
 
+    private fun isPrimaryOrIndexedSyncFileName(name: String): Boolean {
+        return name.equals(SYNC_FILE_NAME, ignoreCase = true) ||
+            (name.startsWith("$SYNC_FILE_PREFIX (", ignoreCase = true) && name.endsWith(").txt", ignoreCase = true))
+    }
+
+    private fun hasImportableContent(rawText: String): Boolean {
+        return runCatching {
+            if (HistoryTextCodec.isJsonBackup(rawText)) {
+                BackupJsonCodec.decodeBackup(rawText).isNotEmpty()
+            } else {
+                val decoded = HistoryTextCodec.decodeLedgerText(rawText)
+                decoded.entries.isNotEmpty() || decoded.archivedLabels.isNotEmpty() || decoded.groups.isNotEmpty()
+            }
+        }.getOrDefault(false)
+    }
+
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun syncViaMediaStoreQ(textContent: String): DocumentSyncResult {
         val resolver = appContext.contentResolver
@@ -390,6 +511,7 @@ class DocumentsSyncManager(context: Context) {
         val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
+            MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE
         )
         val notTrashedClause = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -397,31 +519,41 @@ class DocumentsSyncManager(context: Context) {
         } else {
             ""
         }
-        val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND " +
+        val selection = "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?) AND " +
             "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ?)" +
             notTrashedClause
         val selectionArgs = arrayOf(
             SYNC_FILE_NAME,
+            "$SYNC_FILE_PREFIX (%.txt",
             "${Environment.DIRECTORY_DOCUMENTS}/",
             Environment.DIRECTORY_DOCUMENTS
         )
         return runCatching {
+            var fallbackUri: Uri? = null
             resolver.query(
                 collection,
                 projection,
                 selection,
                 selectionArgs,
-                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${MediaStore.MediaColumns._ID} DESC"
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
-                    val size = cursor.getLong(1)
+                    val name = cursor.getString(1).orEmpty()
+                    val size = cursor.getLong(2)
                     val uri = ContentUris.withAppendedId(collection, id)
-                    if (!requireNonEmpty || size > 0L || (appContext.contentResolver.openInputStream(uri)?.use { it.read() != -1 } == true)) {
-                        return@use uri
+                    val hasContent = !requireNonEmpty || size > 0L ||
+                        (appContext.contentResolver.openInputStream(uri)?.use { it.read() != -1 } == true)
+                    if (hasContent) {
+                        if (name.equals(SYNC_FILE_NAME, ignoreCase = true)) {
+                            return@use uri
+                        }
+                        if (fallbackUri == null) {
+                            fallbackUri = uri
+                        }
                     }
                 }
-                null
+                fallbackUri
             }
         }.getOrNull()
     }
@@ -453,8 +585,17 @@ class DocumentsSyncManager(context: Context) {
         const val PUBLIC_LOCATION_LABEL = "Documents/$SYNC_FILE_NAME"
         private const val PREFS_NAME = "notlu_hesap_doc_sync"
         private const val KEY_SYNC_URI = "documents_sync_uri"
+        private const val KEY_SAF_BACKUP_URI = "saf_backup_uri"
         private const val KEY_LAST_SYNCED_HASH = "last_synced_content_hash"
         private const val KEY_LAST_IMPORTED_HASH = "last_imported_content_hash"
+        private val KNOWN_SYNC_FILE_NAMES = listOf(
+            SYNC_FILE_NAME,
+            "$SYNC_FILE_PREFIX (1).txt",
+            "$SYNC_FILE_PREFIX (2).txt",
+            "$SYNC_FILE_PREFIX (3).txt",
+            "$SYNC_FILE_PREFIX (4).txt",
+            "$SYNC_FILE_PREFIX (5).txt"
+        )
 
         internal fun computeContentHash(text: String): Long {
             // Fast 64-bit FNV-1a content digest (zero allocations, R8-safe)
