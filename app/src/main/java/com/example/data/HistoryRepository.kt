@@ -1,21 +1,41 @@
 package com.example.data
 
+import androidx.room.withTransaction
 import com.example.domain.math.ExprToken
 import com.example.domain.math.MathEngine
 import com.example.domain.math.NumberFormatter
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
 
+/**
+ * Abstraction for atomic database transactions so [HistoryRepository] executes inside Room's
+ * real SQLite transaction on Android while remaining directly unit-testable with fake DAOs on JVM.
+ */
+interface TransactionRunner {
+    suspend fun <T> runInTransaction(block: suspend () -> T): T
+}
+
+object DirectTransactionRunner : TransactionRunner {
+    override suspend fun <T> runInTransaction(block: suspend () -> T): T = block()
+}
+
+class RoomTransactionRunner(private val database: AppDatabase) : TransactionRunner {
+    override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        database.withTransaction { block() }
+}
+
 data class BackupImportSummary(
     val importedCount: Int,
-    val skippedDuplicates: Int
+    val skippedDuplicates: Int,
+    val importedOverridesCount: Int = 0
 )
 
 class HistoryRepository(
     private val historyDao: HistoryDao,
     private val labelArchiveDao: LabelArchiveDao,
     private val historyGroupDao: HistoryGroupDao,
-    private val userCategoryOverrideDao: UserCategoryOverrideDao
+    private val userCategoryOverrideDao: UserCategoryOverrideDao,
+    private val transactionRunner: TransactionRunner = DirectTransactionRunner
 ) {
 
     val allHistory: Flow<List<HistoryEntity>> = historyDao.getAllHistory()
@@ -38,17 +58,19 @@ class HistoryRepository(
         nowMillis: Long = System.currentTimeMillis()
     ) {
         if (normalizedNote.isBlank() || categoryId.isBlank()) return
-        userCategoryOverrideDao.upsertOverride(
-            UserCategoryOverrideEntity(
-                normalizedNote = normalizedNote,
-                categoryId = categoryId,
-                updatedAtMillis = nowMillis,
-                isActive = 1
+        transactionRunner.runInTransaction {
+            userCategoryOverrideDao.upsertOverride(
+                UserCategoryOverrideEntity(
+                    normalizedNote = normalizedNote,
+                    categoryId = categoryId,
+                    updatedAtMillis = nowMillis,
+                    isActive = 1
+                )
             )
-        )
-        val archiveKey = LabelArchiveEntity.normalizeKey(rawDisplayLabel)
-        if (archiveKey.isNotBlank()) {
-            labelArchiveDao.updateAssignedIconKey(archiveKey, categoryId)
+            val archiveKey = LabelArchiveEntity.normalizeKey(rawDisplayLabel)
+            if (archiveKey.isNotBlank()) {
+                labelArchiveDao.updateAssignedIconKey(archiveKey, categoryId)
+            }
         }
     }
 
@@ -61,7 +83,8 @@ class HistoryRepository(
     suspend fun hasAnyPersistedData(): Boolean =
         historyDao.hasAnyHistory() ||
             labelArchiveDao.getAllLabelsSnapshot().isNotEmpty() ||
-            historyGroupDao.getActiveGroupsSnapshot().isNotEmpty()
+            historyGroupDao.getActiveGroupsSnapshot().isNotEmpty() ||
+            userCategoryOverrideDao.getActiveOverridesSnapshot().isNotEmpty()
 
     fun buildAutoTitle(
         tokens: List<ExprToken>,
@@ -136,19 +159,21 @@ class HistoryRepository(
     ): HistoryGroupEntity? {
         val cleaned = name.trim().replace(WHITESPACE_REGEX, " ")
         if (cleaned.isEmpty()) return null
-        val group = HistoryGroupEntity(
-            uuid = UUID.randomUUID().toString(),
-            name = cleaned,
-            createdAtMillis = nowMillis
-        )
-        val rowId = historyGroupDao.insertGroupIfNew(group)
-        if (rowId <= 0L) return null
-        historyUuids.distinct().forEach { hUuid ->
-            if (hUuid.isNotBlank()) {
-                setEntryGroupMembership(group.uuid, hUuid, isMember = true, nowMillis = nowMillis)
+        return transactionRunner.runInTransaction {
+            val group = HistoryGroupEntity(
+                uuid = UUID.randomUUID().toString(),
+                name = cleaned,
+                createdAtMillis = nowMillis
+            )
+            val rowId = historyGroupDao.insertGroupIfNew(group)
+            if (rowId <= 0L) return@runInTransaction null
+            historyUuids.distinct().forEach { hUuid ->
+                if (hUuid.isNotBlank()) {
+                    setEntryGroupMembership(group.uuid, hUuid, isMember = true, nowMillis = nowMillis)
+                }
             }
+            group.copy(id = rowId)
         }
-        return group.copy(id = rowId)
     }
 
     suspend fun updateGroup(
@@ -159,20 +184,22 @@ class HistoryRepository(
     ) {
         val cleaned = newName.trim().replace(WHITESPACE_REGEX, " ")
         if (cleaned.isEmpty()) return
-        historyGroupDao.updateGroupName(groupUuid, cleaned)
-        val existingActive = historyGroupDao.getActiveItemsForGroup(groupUuid)
-            .map { it.historyUuid }
-            .toSet()
-        // Activate newly selected items
-        for (uuid in selectedHistoryUuids) {
-            if (uuid.isNotBlank() && uuid !in existingActive) {
-                setEntryGroupMembership(groupUuid, uuid, isMember = true, nowMillis = nowMillis)
+        transactionRunner.runInTransaction {
+            historyGroupDao.updateGroupName(groupUuid, cleaned)
+            val existingActive = historyGroupDao.getActiveItemsForGroup(groupUuid)
+                .map { it.historyUuid }
+                .toSet()
+            // Activate newly selected items
+            for (uuid in selectedHistoryUuids) {
+                if (uuid.isNotBlank() && uuid !in existingActive) {
+                    setEntryGroupMembership(groupUuid, uuid, isMember = true, nowMillis = nowMillis)
+                }
             }
-        }
-        // Soft-remove deselected items (never deletes the note itself!)
-        for (uuid in existingActive) {
-            if (uuid !in selectedHistoryUuids) {
-                historyGroupDao.deactivateMembership(groupUuid, uuid, nowMillis)
+            // Soft-remove deselected items (never deletes the note itself!)
+            for (uuid in existingActive) {
+                if (uuid !in selectedHistoryUuids) {
+                    historyGroupDao.deactivateMembership(groupUuid, uuid, nowMillis)
+                }
             }
         }
     }
@@ -305,9 +332,12 @@ class HistoryRepository(
                 }
             }
         }
-        grouped.values.forEach { entity ->
-            // insertIfNew preserves any already-existing archive entries without overwriting counts
-            labelArchiveDao.insertIfNew(entity)
+        if (grouped.isEmpty()) return
+        transactionRunner.runInTransaction {
+            grouped.values.forEach { entity ->
+                // insertIfNew preserves any already-existing archive entries without overwriting counts
+                labelArchiveDao.insertIfNew(entity)
+            }
         }
     }
 
@@ -316,26 +346,35 @@ class HistoryRepository(
         val labels = labelArchiveDao.getAllLabelsSnapshot()
         val groups = historyGroupDao.getActiveGroupsSnapshot()
         val groupItems = historyGroupDao.getActiveGroupItemsSnapshot()
+        val overrides = userCategoryOverrideDao.getActiveOverridesSnapshot()
         return HistoryTextCodec.encodeLedgerText(
             entries = entries,
             labels = labels,
             isTurkish = isTurkish,
             groups = groups,
-            groupItems = groupItems
+            groupItems = groupItems,
+            categoryOverrides = overrides
         )
     }
 
     /**
      * Automatically detects whether [rawContent] is our human-readable plain-text ledger
-     * (`NotluHesap_Gecmis.txt`) or legacy JSON backup and merges all records, groups & labels losslessly.
+     * (`NotluHesap_Gecmis.txt`) or legacy JSON backup and merges all records, groups, labels,
+     * and learned category overrides atomically and losslessly.
      */
     suspend fun importBackupAutoDetect(rawContent: String): BackupImportSummary {
         return if (HistoryTextCodec.isJsonBackup(rawContent)) {
             val entries = BackupJsonCodec.decodeBackup(rawContent)
-            mergeImportedRecords(entries, emptyList(), emptyList(), emptyList())
+            mergeImportedRecords(entries, emptyList(), emptyList(), emptyList(), emptyList())
         } else {
             val decoded = HistoryTextCodec.decodeLedgerText(rawContent)
-            mergeImportedRecords(decoded.entries, decoded.archivedLabels, decoded.groups, decoded.groupItems)
+            mergeImportedRecords(
+                entries = decoded.entries,
+                archivedLabels = decoded.archivedLabels,
+                groups = decoded.groups,
+                groupItems = decoded.groupItems,
+                categoryOverrides = decoded.categoryOverrides
+            )
         }
     }
 
@@ -343,8 +382,9 @@ class HistoryRepository(
         entries: List<HistoryEntity>,
         archivedLabels: List<LabelArchiveEntity>,
         groups: List<HistoryGroupEntity>,
-        groupItems: List<HistoryGroupItemEntity>
-    ): BackupImportSummary {
+        groupItems: List<HistoryGroupItemEntity>,
+        categoryOverrides: List<UserCategoryOverrideEntity>
+    ): BackupImportSummary = transactionRunner.runInTransaction {
         var imported = 0
         var skipped = 0
         for (entry in entries) {
@@ -389,7 +429,26 @@ class HistoryRepository(
                 historyGroupDao.insertMembershipIfNew(item)
             }
         }
-        return BackupImportSummary(importedCount = imported, skippedDuplicates = skipped)
+        // Merge learned custom category overrides losslessly (preserving newer local overrides)
+        var importedOverrides = 0
+        if (categoryOverrides.isNotEmpty()) {
+            val existingByNote = userCategoryOverrideDao.getActiveOverridesSnapshot()
+                .associateBy { it.normalizedNote }
+            for (override in categoryOverrides) {
+                if (override.normalizedNote.isBlank() || override.categoryId.isBlank()) continue
+                val existing = existingByNote[override.normalizedNote]
+                if (existing == null || override.updatedAtMillis >= existing.updatedAtMillis) {
+                    userCategoryOverrideDao.upsertOverride(override.copy(isActive = 1))
+                    labelArchiveDao.updateAssignedIconKey(override.normalizedNote, override.categoryId)
+                    importedOverrides++
+                }
+            }
+        }
+        BackupImportSummary(
+            importedCount = imported,
+            skippedDuplicates = skipped,
+            importedOverridesCount = importedOverrides
+        )
     }
 
     companion object {

@@ -5,6 +5,7 @@ import com.example.domain.math.MathConst
 import com.example.domain.math.MathFunc
 import com.example.domain.math.MathOp
 import com.example.domain.math.NumberFormatter
+import java.util.Locale
 import java.util.UUID
 
 /**
@@ -13,7 +14,9 @@ import java.util.UUID
  */
 object BackupJsonCodec {
 
-    fun parseRawJson(json: String): Any? = JsonParser(json).parseValue()
+    private const val MAX_JSON_DEPTH = 128
+
+    fun parseRawJson(json: String): Any? = JsonParser(json).parseRoot()
 
     fun encodeTokens(tokens: List<ExprToken>): String {
         val sb = StringBuilder()
@@ -65,7 +68,7 @@ object BackupJsonCodec {
     fun decodeTokens(json: String): List<ExprToken> {
         if (json.isBlank()) return emptyList()
         val parsed = try {
-            JsonParser(json).parseValue()
+            JsonParser(json).parseRoot()
         } catch (_: Exception) {
             return emptyList()
         }
@@ -151,7 +154,7 @@ object BackupJsonCodec {
 
     fun decodeBackup(json: String): List<HistoryEntity> {
         val tr = com.example.util.AppLocale.isTurkish()
-        val root = JsonParser(json).parseValue() as? Map<*, *>
+        val root = JsonParser(json).parseRoot() as? Map<*, *>
             ?: throw IllegalArgumentException(
                 if (tr) "Geçersiz yedek dosyası formatı" else "Invalid backup file format"
             )
@@ -211,7 +214,7 @@ object BackupJsonCodec {
                 '\t' -> sb.append("\\t")
                 else -> {
                     if (ch.code < 0x20) {
-                        sb.append(String.format("\\u%04x", ch.code))
+                        sb.append(String.format(Locale.ROOT, "\\u%04x", ch.code))
                     } else {
                         sb.append(ch)
                     }
@@ -222,8 +225,19 @@ object BackupJsonCodec {
         return sb.toString()
     }
 
-    private class JsonParser(private val src: String) {
+    private class JsonParser(rawSrc: String) {
+        private val src: String = if (rawSrc.startsWith('\uFEFF')) rawSrc.substring(1) else rawSrc
         private var pos = 0
+        private var depth = 0
+
+        fun parseRoot(): Any? {
+            val value = parseValue()
+            skipWhitespace()
+            if (pos < src.length) {
+                throw IllegalArgumentException("Unexpected trailing char '${src[pos]}' at $pos")
+            }
+            return value
+        }
 
         fun parseValue(): Any? {
             skipWhitespace()
@@ -241,61 +255,77 @@ object BackupJsonCodec {
         }
 
         private fun parseObject(): Map<String, Any?> {
-            pos++ // '{'
-            val map = LinkedHashMap<String, Any?>()
-            skipWhitespace()
-            if (pos < src.length && src[pos] == '}') {
-                pos++
-                return map
+            if (++depth > MAX_JSON_DEPTH) {
+                throw IllegalArgumentException("JSON nesting exceeds maximum depth ($MAX_JSON_DEPTH)")
             }
-            while (true) {
+            try {
+                pos++ // '{'
+                val map = LinkedHashMap<String, Any?>()
                 skipWhitespace()
-                val key = parseString()
-                skipWhitespace()
-                if (pos >= src.length || src[pos] != ':') {
-                    throw IllegalArgumentException("Expected ':' at $pos")
+                if (pos < src.length && src[pos] == '}') {
+                    pos++
+                    return map
                 }
-                pos++
-                val value = parseValue()
-                map[key] = value
-                skipWhitespace()
-                if (pos >= src.length) throw IllegalArgumentException("Unterminated object")
-                when (src[pos]) {
-                    ',' -> pos++
-                    '}' -> {
-                        pos++
-                        return map
+                while (true) {
+                    skipWhitespace()
+                    val key = parseString()
+                    skipWhitespace()
+                    if (pos >= src.length || src[pos] != ':') {
+                        throw IllegalArgumentException("Expected ':' at $pos")
                     }
-                    else -> throw IllegalArgumentException("Expected ',' or '}' at $pos")
+                    pos++
+                    val value = parseValue()
+                    map[key] = value
+                    skipWhitespace()
+                    if (pos >= src.length) throw IllegalArgumentException("Unterminated object")
+                    when (src[pos]) {
+                        ',' -> pos++
+                        '}' -> {
+                            pos++
+                            return map
+                        }
+                        else -> throw IllegalArgumentException("Expected ',' or '}' at $pos")
+                    }
                 }
+            } finally {
+                depth--
             }
         }
 
         private fun parseArray(): List<Any?> {
-            pos++ // '['
-            val list = ArrayList<Any?>()
-            skipWhitespace()
-            if (pos < src.length && src[pos] == ']') {
-                pos++
-                return list
+            if (++depth > MAX_JSON_DEPTH) {
+                throw IllegalArgumentException("JSON nesting exceeds maximum depth ($MAX_JSON_DEPTH)")
             }
-            while (true) {
-                list.add(parseValue())
+            try {
+                pos++ // '['
+                val list = ArrayList<Any?>()
                 skipWhitespace()
-                if (pos >= src.length) throw IllegalArgumentException("Unterminated array")
-                when (src[pos]) {
-                    ',' -> pos++
-                    ']' -> {
-                        pos++
-                        return list
-                    }
-                    else -> throw IllegalArgumentException("Expected ',' or ']' at $pos")
+                if (pos < src.length && src[pos] == ']') {
+                    pos++
+                    return list
                 }
+                while (true) {
+                    list.add(parseValue())
+                    skipWhitespace()
+                    if (pos >= src.length) throw IllegalArgumentException("Unterminated array")
+                    when (src[pos]) {
+                        ',' -> pos++
+                        ']' -> {
+                            pos++
+                            return list
+                        }
+                        else -> throw IllegalArgumentException("Expected ',' or ']' at $pos")
+                    }
+                }
+            } finally {
+                depth--
             }
         }
 
         private fun parseString(): String {
-            if (src[pos] != '"') throw IllegalArgumentException("Expected '\"' at $pos")
+            if (pos >= src.length || src[pos] != '"') {
+                throw IllegalArgumentException("Expected '\"' at $pos")
+            }
             pos++
             val sb = StringBuilder()
             while (pos < src.length) {
@@ -317,7 +347,9 @@ object BackupJsonCodec {
                                 if (pos + 4 > src.length) throw IllegalArgumentException("Invalid unicode escape")
                                 val hex = src.substring(pos, pos + 4)
                                 pos += 4
-                                sb.append(hex.toInt(16).toChar())
+                                val codePoint = hex.toIntOrNull(16)
+                                    ?: throw IllegalArgumentException("Invalid unicode hex '\\u$hex'")
+                                sb.append(codePoint.toChar())
                             }
                             else -> sb.append(esc)
                         }
@@ -329,23 +361,41 @@ object BackupJsonCodec {
         }
 
         private fun parseNumber(): Number {
+            if (pos >= src.length) throw IllegalArgumentException("Unexpected end of JSON number")
             val start = pos
             if (src[pos] == '-') pos++
+            val digitsStart = pos
             while (pos < src.length && src[pos] in '0'..'9') pos++
+            if (pos == digitsStart) {
+                throw IllegalArgumentException("Invalid number at $start")
+            }
             var isFloat = false
             if (pos < src.length && src[pos] == '.') {
                 isFloat = true
                 pos++
+                val fracStart = pos
                 while (pos < src.length && src[pos] in '0'..'9') pos++
+                if (pos == fracStart) {
+                    throw IllegalArgumentException("Invalid fractional number at $start")
+                }
             }
             if (pos < src.length && (src[pos] == 'e' || src[pos] == 'E')) {
                 isFloat = true
                 pos++
                 if (pos < src.length && (src[pos] == '+' || src[pos] == '-')) pos++
+                val expStart = pos
                 while (pos < src.length && src[pos] in '0'..'9') pos++
+                if (pos == expStart) {
+                    throw IllegalArgumentException("Invalid exponent at $start")
+                }
             }
             val token = src.substring(start, pos)
-            return if (isFloat) token.toDouble() else (token.toLongOrNull() ?: token.toDouble())
+            val parsed: Number? = if (isFloat) {
+                token.toDoubleOrNull()
+            } else {
+                token.toLongOrNull() ?: token.toDoubleOrNull()
+            }
+            return parsed ?: throw IllegalArgumentException("Unparseable number '$token' at $start")
         }
 
         private fun <T> expectLiteral(literal: String, value: T): T {

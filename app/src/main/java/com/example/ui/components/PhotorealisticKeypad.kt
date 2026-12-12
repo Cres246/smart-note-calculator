@@ -109,7 +109,7 @@ data class CalcKeySpec(
 )
 
 private val KEYPAD_ROWS: List<List<CalcKeySpec>> = listOf(
-    // Standard 4x5 keypad layout:
+    // Exact 4x5 layout matching the user's photograph 1:1:
     // Row 1: C  ()  %  ÷
     listOf(
         CalcKeySpec("C", "C", R.string.cd_key_clear, CalcKeyStyle.CLEAR, "key_clear"),
@@ -359,8 +359,8 @@ class KeyVibrationEngine(context: Context) {
 
 @Composable
 fun rememberKeyVibrationEngine(): KeyVibrationEngine {
-    val context = LocalContext.current
-    val engine = remember(context) { KeyVibrationEngine(context) }
+    val appContext = LocalContext.current.applicationContext
+    val engine = remember(appContext) { KeyVibrationEngine(appContext) }
     LaunchedEffect(engine) {
         if (!engine.hasHardwareVibrator) return@LaunchedEffect
         launch(Dispatchers.Default) {
@@ -681,21 +681,51 @@ fun PhotorealisticKeypad(
         }
     }
 
-    // Pre-computed exact integer crop offsets inside 1024x1280 scientific atlases
-    val sciCellOffsets = remember {
+    // Pre-computed exact integer crop offsets dynamically derived from actual bitmap dimensions
+    // so atlas slicing remains pixel-exact across all densities and drawable-nodpi WebP assets.
+    val sciAtlasCellW = (sci1stAtlas.width / 4).coerceAtLeast(1)
+    val sciAtlasCellH = (sci1stAtlas.height / 5).coerceAtLeast(1)
+    val sciAtlasInsetX = (sciAtlasCellW * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciAtlasInsetY = (sciAtlasCellH * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciCellOffsets = remember(sci1stAtlas.width, sci1stAtlas.height) {
         Array(KEY_COUNT) { idx ->
             val row = idx / 4
             val col = idx % 4
-            IntOffset(col * SCI_CELL_SIZE + SCI_CROP_INSET, row * SCI_CELL_SIZE + SCI_CROP_INSET)
+            IntOffset(col * sciAtlasCellW + sciAtlasInsetX, row * sciAtlasCellH + sciAtlasInsetY)
         }
     }
-    val sciCellSize = remember { IntSize(SCI_CROP_SIZE, SCI_CROP_SIZE) }
-    val sciRadOffset = remember { IntOffset(SCI_CROP_INSET, SCI_CROP_INSET) }
-    val sciHypOffsets1st = remember {
-        Array(3) { col -> IntOffset(col * SCI_CELL_SIZE + SCI_CROP_INSET, SCI_CROP_INSET) }
+    val sciCellSize = remember(sci1stAtlas.width, sci1stAtlas.height) {
+        IntSize(
+            (sciAtlasCellW - sciAtlasInsetX * 2).coerceAtLeast(1),
+            (sciAtlasCellH - sciAtlasInsetY * 2).coerceAtLeast(1)
+        )
     }
-    val sciHypOffsets2nd = remember {
-        Array(3) { col -> IntOffset(col * SCI_CELL_SIZE + SCI_CROP_INSET, SCI_CELL_SIZE + SCI_CROP_INSET) }
+    val sciRadInsetX = (sciRadBitmap.width * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciRadInsetY = (sciRadBitmap.height * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciRadOffset = remember(sciRadBitmap.width, sciRadBitmap.height) {
+        IntOffset(sciRadInsetX, sciRadInsetY)
+    }
+    val sciRadSize = remember(sciRadBitmap.width, sciRadBitmap.height) {
+        IntSize(
+            (sciRadBitmap.width - sciRadInsetX * 2).coerceAtLeast(1),
+            (sciRadBitmap.height - sciRadInsetY * 2).coerceAtLeast(1)
+        )
+    }
+    val sciHypCellW = (sciHypAtlas.width / 3).coerceAtLeast(1)
+    val sciHypCellH = (sciHypAtlas.height / 2).coerceAtLeast(1)
+    val sciHypInsetX = (sciHypCellW * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciHypInsetY = (sciHypCellH * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciHypOffsets1st = remember(sciHypAtlas.width, sciHypAtlas.height) {
+        Array(3) { col -> IntOffset(col * sciHypCellW + sciHypInsetX, sciHypInsetY) }
+    }
+    val sciHypOffsets2nd = remember(sciHypAtlas.width, sciHypAtlas.height) {
+        Array(3) { col -> IntOffset(col * sciHypCellW + sciHypInsetX, sciHypCellH + sciHypInsetY) }
+    }
+    val sciHypSize = remember(sciHypAtlas.width, sciHypAtlas.height) {
+        IntSize(
+            (sciHypCellW - sciHypInsetX * 2).coerceAtLeast(1),
+            (sciHypCellH - sciHypInsetY * 2).coerceAtLeast(1)
+        )
     }
 
     // Single shared pre-allocated paint & shader pack for ALL 20 circular keys (0 allocations per 120Hz frame!)
@@ -929,19 +959,19 @@ fun PhotorealisticKeypad(
                     val isModeAnimating = modeT > 0.001f && modeT < 0.999f
                     val isRestingStandard = modeT <= 0.001f
 
-                    fun resolveSciSource(idx: Int, useSecond: Boolean, useRad: Boolean, useHyp: Boolean): Pair<ImageBitmap, IntOffset> {
+                    fun resolveSciSource(idx: Int, useSecond: Boolean, useRad: Boolean, useHyp: Boolean): Triple<ImageBitmap, IntOffset, IntSize> {
                         if (idx == 1 && useRad) {
-                            return Pair(sciRadBitmap, sciRadOffset)
+                            return Triple(sciRadBitmap, sciRadOffset, sciRadSize)
                         }
                         if (useHyp && idx in 4..6) {
                             val col = idx - 4
                             val off = if (useSecond) sciHypOffsets2nd[col] else sciHypOffsets1st[col]
-                            return Pair(sciHypAtlas, off)
+                            return Triple(sciHypAtlas, off, sciHypSize)
                         }
                         return if (useSecond) {
-                            Pair(sci2ndAtlas, sciCellOffsets[idx])
+                            Triple(sci2ndAtlas, sciCellOffsets[idx], sciCellSize)
                         } else {
-                            Pair(sci1stAtlas, sciCellOffsets[idx])
+                            Triple(sci1stAtlas, sciCellOffsets[idx], sciCellSize)
                         }
                     }
 
@@ -1076,11 +1106,11 @@ fun PhotorealisticKeypad(
                             )
                             clipPath(paints.clipPath) {
                                 if (showScientificFace) {
-                                    val (bmp, off) = resolveSciSource(idx, faceSecond, faceRad, faceHyp)
+                                    val (bmp, off, sz) = resolveSciSource(idx, faceSecond, faceRad, faceHyp)
                                     drawImage(
                                         image = bmp,
                                         srcOffset = off,
-                                        srcSize = sciCellSize,
+                                        srcSize = sz,
                                         dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
                                         dstSize = IntSize(coinW.roundToInt(), coinH.roundToInt()),
                                         filterQuality = FilterQuality.High
@@ -1194,11 +1224,11 @@ fun PhotorealisticKeypad(
 
                         clipPath(paints.clipPath) {
                             if (showScientificFace) {
-                                val (bmp, off) = resolveSciSource(idx, faceSecond, faceRad, faceHyp)
+                                val (bmp, off, sz) = resolveSciSource(idx, faceSecond, faceRad, faceHyp)
                                 drawImage(
                                     image = bmp,
                                     srcOffset = off,
-                                    srcSize = sciCellSize,
+                                    srcSize = sz,
                                     dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
                                     dstSize = IntSize(dstWidth.roundToInt(), dstHeight.roundToInt()),
                                     filterQuality = FilterQuality.High

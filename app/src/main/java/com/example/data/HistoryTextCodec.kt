@@ -15,7 +15,8 @@ data class DecodedTextArchive(
     val entries: List<HistoryEntity>,
     val archivedLabels: List<LabelArchiveEntity>,
     val groups: List<HistoryGroupEntity> = emptyList(),
-    val groupItems: List<HistoryGroupItemEntity> = emptyList()
+    val groupItems: List<HistoryGroupItemEntity> = emptyList(),
+    val categoryOverrides: List<UserCategoryOverrideEntity> = emptyList()
 )
 
 /**
@@ -45,10 +46,12 @@ object HistoryTextCodec {
     private const val LABEL_ARCHIVE_TITLE_EN = "LABEL ARCHIVE"
     private const val GROUPS_ARCHIVE_TITLE_TR = "GRUPLAR"
     private const val GROUPS_ARCHIVE_TITLE_EN = "GROUPS"
+    private const val OVERRIDES_ARCHIVE_TITLE_TR = "ÖZEL KATEGORİLER"
+    private const val OVERRIDES_ARCHIVE_TITLE_EN = "CUSTOM CATEGORIES"
     private const val DELETED_ARCHIVE_TITLE_TR = "SİLİNEN NOTLAR VE KAYITLAR"
     private const val DELETED_ARCHIVE_TITLE_EN = "DELETED NOTES & RECORDS"
 
-    private enum class DecodeSection { ACTIVE, GROUPS, LABELS, DELETED }
+    private enum class DecodeSection { ACTIVE, GROUPS, LABELS, CATEGORY_OVERRIDES, DELETED }
 
     private val TR_LOCALE: Locale = Locale.forLanguageTag("tr-TR")
 
@@ -66,9 +69,9 @@ object HistoryTextCodec {
 
     private val ORDINAL_PREFIX_PATTERN = Regex("^#(\\d+)\\b")
 
-    private fun dateTimeFormatter(): SimpleDateFormat = DATE_TIME_FORMAT.get()!!
+    private fun dateTimeFormatter(): SimpleDateFormat = requireNotNull(DATE_TIME_FORMAT.get())
 
-    private fun dateTimeMinuteFormatter(): SimpleDateFormat = DATE_TIME_MINUTE_FORMAT.get()!!
+    private fun dateTimeMinuteFormatter(): SimpleDateFormat = requireNotNull(DATE_TIME_MINUTE_FORMAT.get())
 
     /**
      * Detects whether raw text is a JSON backup or our readable plain-text ledger format.
@@ -84,7 +87,8 @@ object HistoryTextCodec {
         exportedAtMillis: Long = System.currentTimeMillis(),
         isTurkish: Boolean = true,
         groups: List<HistoryGroupEntity> = emptyList(),
-        groupItems: List<HistoryGroupItemEntity> = emptyList()
+        groupItems: List<HistoryGroupItemEntity> = emptyList(),
+        categoryOverrides: List<UserCategoryOverrideEntity> = emptyList()
     ): String {
         val formatter = dateTimeFormatter()
         val activeEntries = entries.filter { it.deletedAtMillis == null }
@@ -94,8 +98,13 @@ object HistoryTextCodec {
         val activeItemsByGroup = groupItems
             .filter { it.removedAtMillis == null }
             .groupBy { it.groupUuid }
+        val activeOverrides = categoryOverrides.filter {
+            it.isActive == 1 && it.normalizedNote.isNotBlank() && it.categoryId.isNotBlank()
+        }
 
-        val sb = StringBuilder(entries.size * 240 + labels.size * 64 + activeGroups.size * 96 + 384)
+        val sb = StringBuilder(
+            entries.size * 240 + labels.size * 64 + activeGroups.size * 96 + activeOverrides.size * 56 + 384
+        )
         sb.appendLine(HEADER_BANNER)
         if (isTurkish) {
             sb.appendLine("NOTLU HESAP — KALICI GEÇMİŞ DEFTERİ")
@@ -165,6 +174,21 @@ object HistoryTextCodec {
                 sb.appendLine(
                     "- ${escapeSingleLine(item.displayLabel)} | ${item.usageCount}x | $lastKey: $prettyAmount | $dateKey: $dateText$detailSuffix"
                 )
+            }
+            sb.appendLine()
+        }
+
+        if (activeOverrides.isNotEmpty()) {
+            sb.appendLine(HEADER_BANNER)
+            if (isTurkish) {
+                sb.appendLine("$OVERRIDES_ARCHIVE_TITLE_TR (${activeOverrides.size} KATEGORİ)")
+            } else {
+                sb.appendLine("$OVERRIDES_ARCHIVE_TITLE_EN (${activeOverrides.size} OVERRIDES)")
+            }
+            sb.appendLine(HEADER_BANNER)
+            activeOverrides.forEach { override ->
+                val dateText = formatter.format(Date(override.updatedAtMillis))
+                sb.appendLine("~ ${escapeSingleLine(override.normalizedNote)} => ${escapeSingleLine(override.categoryId)} | $dateText")
             }
             sb.appendLine()
         }
@@ -275,6 +299,7 @@ object HistoryTextCodec {
         val labels = mutableListOf<LabelArchiveEntity>()
         val groups = mutableListOf<HistoryGroupEntity>()
         val groupItems = mutableListOf<HistoryGroupItemEntity>()
+        val categoryOverrides = mutableListOf<UserCategoryOverrideEntity>()
 
         var section = DecodeSection.ACTIVE
         var currentGroupUuid: String? = null
@@ -289,9 +314,10 @@ object HistoryTextCodec {
 
         fun flushEntry() {
             val header = currentHeader ?: return
+            val deletedLine = currentDeletedLine
             val deletedAtMillis = when {
-                !currentDeletedLine.isNullOrBlank() ->
-                    parseDateMillis(currentDeletedLine!!) ?: header.createdAtMillis
+                !deletedLine.isNullOrBlank() ->
+                    parseDateMillis(deletedLine) ?: header.createdAtMillis
                 section == DecodeSection.DELETED -> header.createdAtMillis
                 else -> null
             }
@@ -339,6 +365,16 @@ object HistoryTextCodec {
                 continue
             }
 
+            if (line.startsWith(OVERRIDES_ARCHIVE_TITLE_TR) ||
+                line.startsWith("OZEL KATEGORILER") ||
+                line.startsWith(OVERRIDES_ARCHIVE_TITLE_EN)
+            ) {
+                flushEntry()
+                section = DecodeSection.CATEGORY_OVERRIDES
+                currentGroupUuid = null
+                continue
+            }
+
             if (line.startsWith(DELETED_ARCHIVE_TITLE_TR) ||
                 line.startsWith("SILINEN NOTLAR") ||
                 line.startsWith(DELETED_ARCHIVE_TITLE_EN)
@@ -350,13 +386,18 @@ object HistoryTextCodec {
             }
 
             if (line.startsWith("====") || line.startsWith("----")) {
-                if (section != DecodeSection.LABELS && section != DecodeSection.GROUPS && currentHeader != null) {
+                if (section != DecodeSection.LABELS &&
+                    section != DecodeSection.GROUPS &&
+                    section != DecodeSection.CATEGORY_OVERRIDES &&
+                    currentHeader != null
+                ) {
                     flushEntry()
                 }
                 continue
             }
 
             if (section == DecodeSection.GROUPS) {
+                val activeGroupUuid = currentGroupUuid
                 if (line.startsWith("@ ")) {
                     val parsedGroup = parseGroupHeaderLine(line)
                     if (parsedGroup != null) {
@@ -364,14 +405,14 @@ object HistoryTextCodec {
                         currentGroupUuid = parsedGroup.uuid
                         currentGroupCreatedMillis = parsedGroup.createdAtMillis
                     }
-                } else if (currentGroupUuid != null &&
+                } else if (activeGroupUuid != null &&
                     (line.startsWith("•") || line.startsWith("- ") || line.startsWith("* "))
                 ) {
                     val memberUuid = line.trimStart('•', '-', '*', ' ').trim()
                     if (memberUuid.isNotEmpty()) {
                         groupItems.add(
                             HistoryGroupItemEntity(
-                                groupUuid = currentGroupUuid!!,
+                                groupUuid = activeGroupUuid,
                                 historyUuid = memberUuid,
                                 addedAtMillis = currentGroupCreatedMillis
                             )
@@ -383,6 +424,11 @@ object HistoryTextCodec {
 
             if (section == DecodeSection.LABELS) {
                 parseLabelArchiveLine(line)?.let { labels.add(it) }
+                continue
+            }
+
+            if (section == DecodeSection.CATEGORY_OVERRIDES) {
+                parseCategoryOverrideLine(line)?.let { categoryOverrides.add(it) }
                 continue
             }
 
@@ -420,7 +466,7 @@ object HistoryTextCodec {
         }
         flushEntry()
 
-        if (entries.isEmpty() && labels.isEmpty() && groups.isEmpty()) {
+        if (entries.isEmpty() && labels.isEmpty() && groups.isEmpty() && categoryOverrides.isEmpty()) {
             val errMsg = if (com.example.util.AppLocale.isTurkish()) {
                 "Metin dosyasında geçerli Notlu Hesap kaydı bulunamadı"
             } else {
@@ -433,7 +479,8 @@ object HistoryTextCodec {
             entries = entries,
             archivedLabels = labels,
             groups = groups,
-            groupItems = groupItems
+            groupItems = groupItems,
+            categoryOverrides = categoryOverrides
         )
     }
 
@@ -931,6 +978,34 @@ object HistoryTextCodec {
             uuid = uuid,
             name = name,
             createdAtMillis = createdMillis
+        )
+    }
+
+    private fun parseCategoryOverrideLine(line: String): UserCategoryOverrideEntity? {
+        if (!line.startsWith("~ ")) return null
+        val content = line.removePrefix("~ ").trim()
+        val arrowIdx = content.lastIndexOf(" => ")
+        if (arrowIdx <= 0) return null
+        val rawNote = unescapeSingleLine(content.substring(0, arrowIdx)).trim()
+        if (rawNote.isBlank()) return null
+        val rightSide = content.substring(arrowIdx + 4).trim()
+        val pipeIdx = rightSide.indexOf(" | ")
+        val categoryId = if (pipeIdx >= 0) {
+            unescapeSingleLine(rightSide.substring(0, pipeIdx)).trim()
+        } else {
+            unescapeSingleLine(rightSide).trim()
+        }
+        if (categoryId.isBlank()) return null
+        val updatedMillis = if (pipeIdx >= 0) {
+            parseDateMillis(rightSide.substring(pipeIdx + 3).trim()) ?: System.currentTimeMillis()
+        } else {
+            System.currentTimeMillis()
+        }
+        return UserCategoryOverrideEntity(
+            normalizedNote = rawNote,
+            categoryId = categoryId,
+            updatedAtMillis = updatedMillis,
+            isActive = 1
         )
     }
 

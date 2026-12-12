@@ -1,0 +1,23 @@
+# Changelog
+
+## v2.0.7
+- **Memory & APK Size Optimization:** Moved all 10 raster textures and key atlases to `res/drawable-nodpi/` and converted artwork to high-fidelity/lossless WebP (81% drawable size reduction; prevents 3×–4× density upscaling on high-DPI phones and eliminates GPU texture limit risks). Scientific atlas cropping is now dynamically derived from bitmap dimensions.
+- **Transactional Persistence & Custom Category Backup:** Wrapped multi-step `HistoryRepository` mutations (group create/update, backup import, label backfill, category override saves) in atomic Room transactions; added lossless export/import of custom category overrides (`CUSTOM CATEGORIES` / `ÖZEL KATEGORİLER`) in `Documents/NotluHesap_Gecmis.txt`.
+- **Hardened JSON Parser:** Added EOF bounds checking in `parseString()`, UTF-8 BOM handling, strict number & `\uXXXX` validation, `Locale.ROOT` formatting, and a 128-level recursion guard in `BackupJsonCodec`.
+- **Modularization & Test Coverage:** Split `CalculatorViewModel` (`CalculatorUiModels`, `HistoryLedgerAggregator`) and `HistoryNotebookSurface` (`HistoryNotebookCards`, `HistoryDateFilterDialog`), unified LRU caching across Categories and Label Archive, added official Gradle 9.3.1 wrapper (`./gradlew` / `gradlew.bat`), and added 4 new unit test suites (`BackupJsonCodecTest`, `DeskMathCalculatorsTest`, `HistoryLedgerAggregatorTest`, `HistoryRepositoryTest`).
+
+## v2.0.6
+- Added `bütçe` / `budget` (`finance` 💳) and `yol` / `yol parası` / commute fare terms (`transport` 🚗) to the offline categorizer with collision-free unit tests.
+
+## v2.0.5
+- Added side-by-side `Backup` and `Restore` (opening directly to `Documents/`) controls in the History Notebook header.
+- Removed ellipsis truncation on long-press history calculation details so full multi-line notes wrap cleanly onto the ruled lines.
+- Refined feathered card translucency and implemented high-volume ledger architecture (composite SQLite indexes in `MIGRATION_5_6`, zero-row SQL counts/existence checks, 4,096-entry LRU cache, 120 ms search debounce, progressive windowing, and lazy tab flow collection).
+
+## v2.0.4
+- Fixed History scroll anchoring so History always opens at the newest bottom entry unless manually scrolled upward.
+- Made 150 ms long-press calculation details stay visible until returning to the calculator and reopening History.
+- Enabled explicit Android Auto Backup & Device Transfer rules and strengthened startup recovery for `Documents/NotluHesap_Gecmis.txt`.
+
+## v2.0.0 – v2.0.3
+- Released `com.notecalculator` v2.0 with marbled-metallic chassis texture, DSEG14 Classic solar LED status panel, 12-pack (~27,450 term) offline bilingual categorizer, hardened hybrid `BigRational` + 64-digit `BigDecimal` scientific math engine, unified 150 ms app-wide long-press, borderless feathered ruled history cards, multi-device aspect-ratio compatibility, and permanent release signing.

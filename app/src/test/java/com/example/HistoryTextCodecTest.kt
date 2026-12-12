@@ -563,4 +563,57 @@ class HistoryTextCodecTest {
         assertEquals(MathOp.POW, (reparsed[6] as ExprToken.OperatorToken).op)
         assertEquals(com.example.domain.math.MathConst.PI, (reparsed[9] as ExprToken.ConstantToken).constant)
     }
+
+    @Test
+    fun roundTripPreservesCustomCategoryOverridesInBothTurkishAndEnglish() {
+        val ts = 1795800270000L
+        val overrides = listOf(
+            com.example.data.UserCategoryOverrideEntity(
+                normalizedNote = "ahmet",
+                categoryId = "gifts_family",
+                updatedAtMillis = ts,
+                isActive = 1
+            ),
+            com.example.data.UserCategoryOverrideEntity(
+                normalizedNote = "ozel harcama",
+                categoryId = "finance",
+                updatedAtMillis = ts - 60_000L,
+                isActive = 1
+            ),
+            com.example.data.UserCategoryOverrideEntity(
+                normalizedNote = "inactive_should_skip",
+                categoryId = "other",
+                updatedAtMillis = ts,
+                isActive = 0
+            )
+        )
+
+        val trText = HistoryTextCodec.encodeLedgerText(
+            entries = emptyList(),
+            labels = emptyList(),
+            exportedAtMillis = ts,
+            isTurkish = true,
+            categoryOverrides = overrides
+        )
+        assertTrue(trText.contains("ÖZEL KATEGORİLER (2 KATEGORİ)"))
+        assertFalse(trText.contains("inactive_should_skip"))
+        val decodedTr = HistoryTextCodec.decodeLedgerText(trText)
+        assertEquals(2, decodedTr.categoryOverrides.size)
+        assertEquals("ahmet", decodedTr.categoryOverrides[0].normalizedNote)
+        assertEquals("gifts_family", decodedTr.categoryOverrides[0].categoryId)
+        assertEquals("ozel harcama", decodedTr.categoryOverrides[1].normalizedNote)
+        assertEquals("finance", decodedTr.categoryOverrides[1].categoryId)
+
+        val enText = HistoryTextCodec.encodeLedgerText(
+            entries = emptyList(),
+            labels = emptyList(),
+            exportedAtMillis = ts,
+            isTurkish = false,
+            categoryOverrides = overrides
+        )
+        assertTrue(enText.contains("CUSTOM CATEGORIES (2 OVERRIDES)"))
+        val decodedEn = HistoryTextCodec.decodeLedgerText(enText)
+        assertEquals(2, decodedEn.categoryOverrides.size)
+        assertEquals("gifts_family", decodedEn.categoryOverrides[0].categoryId)
+    }
 }

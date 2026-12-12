@@ -18,6 +18,8 @@ import com.example.data.HistoryGroupItemEntity
 import com.example.data.HistoryRepository
 import com.example.data.HistoryTextCodec
 import com.example.data.LabelArchiveEntity
+import com.example.data.RoomTransactionRunner
+import com.example.data.UserCategoryOverrideEntity
 import com.example.data.WorkspacePreferences
 import com.example.domain.categorizer.CategoryCatalog
 import com.example.domain.categorizer.CategoryMeta
@@ -71,269 +73,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.math.BigDecimal
-import java.math.MathContext
 import java.math.RoundingMode
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
-
-@Immutable
-data class HistoryDateFilter(
-    val year: Int? = null,
-    val month: Int? = null,
-    val day: Int? = null
-) {
-    val isActive: Boolean get() = year != null || month != null || day != null
-
-    fun matchesTimestamp(
-        timestampMillis: Long,
-        timeZone: TimeZone = TimeZone.getDefault()
-    ): Boolean {
-        if (!isActive) return true
-        return matchesTimestamp(timestampMillis, Calendar.getInstance(timeZone))
-    }
-
-    fun matchesTimestamp(
-        timestampMillis: Long,
-        reusableCal: Calendar
-    ): Boolean {
-        if (!isActive) return true
-        reusableCal.timeInMillis = timestampMillis
-        if (year != null && reusableCal.get(Calendar.YEAR) != year) return false
-        if (month != null && (reusableCal.get(Calendar.MONTH) + 1) != month) return false
-        if (day != null && reusableCal.get(Calendar.DAY_OF_MONTH) != day) return false
-        return true
-    }
-
-    companion object {
-        const val BASE_HISTORY_YEAR = 2026
-
-        fun isLeapYear(year: Int): Boolean =
-            (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
-
-        /**
-         * Returns the exact number of calendar days for [month] (1..12) in [year].
-         * Handles 31-day months, 30-day months, and February 28/29 leap-year rules accurately
-         * for 2026 (28 days) and all subsequent years (e.g. 2028 = 29 days).
-         */
-        fun maxDaysInMonth(
-            year: Int?,
-            month: Int?,
-            currentSystemYear: Int = Calendar.getInstance().get(Calendar.YEAR)
-        ): Int {
-            if (month == null || month !in 1..12) return 31
-            return when (month) {
-                4, 6, 9, 11 -> 30
-                2 -> {
-                    val effectiveYear = year ?: maxOf(BASE_HISTORY_YEAR, currentSystemYear)
-                    if (isLeapYear(effectiveYear)) 29 else 28
-                }
-                else -> 31
-            }
-        }
-
-        /**
-         * Builds the selectable year chips starting strictly from [baseYear] (2026) up to
-         * the device's current system clock year, automatically adding 2027, 2028, ... as years progress,
-         * plus any saved history entry years >= [baseYear].
-         */
-        fun buildAvailableYears(
-            currentSystemYear: Int = Calendar.getInstance().get(Calendar.YEAR),
-            entryYears: Collection<Int> = emptyList(),
-            baseYear: Int = BASE_HISTORY_YEAR
-        ): List<Int> {
-            val topYear = maxOf(baseYear, currentSystemYear)
-            val yearSet = LinkedHashSet<Int>()
-            for (y in topYear downTo baseYear) {
-                yearSet.add(y)
-            }
-            for (y in entryYears) {
-                if (y >= baseYear) {
-                    yearSet.add(y)
-                }
-            }
-            return yearSet.sortedDescending()
-        }
-    }
-}
-
-@Immutable
-data class ImmutableListBox<T>(
-    val items: List<T> = emptyList()
-)
-
-@Immutable
-sealed class FormattedHistoryToken {
-    @Immutable
-    data class NumberItem(
-        val formattedValue: String,
-        val label: String,
-        val categoryId: String = "",
-        val categoryEmoji: String = ""
-    ) : FormattedHistoryToken()
-
-    @Immutable
-    data class OperatorItem(val symbol: String) : FormattedHistoryToken()
-
-    @Immutable
-    data class ParenItem(val symbol: String) : FormattedHistoryToken()
-}
-
-@Immutable
-data class HistoryCardUiModel(
-    val entry: HistoryEntity,
-    val dateLabel: String,
-    val groupBadgeText: String,
-    val hasGroups: Boolean,
-    val tokens: List<FormattedHistoryToken>,
-    val hasAnyTokenLabel: Boolean,
-    val detailNotesLine: String,
-    val primaryCategoryId: String = "",
-    val primaryCategoryEmoji: String = "",
-    val primaryCategoryColorArgb: Long = 0L,
-    val primaryNoteLabel: String = ""
-)
-
-@Immutable
-data class DeletedHistoryCardUiModel(
-    val entry: HistoryEntity,
-    val createdLabel: String,
-    val deletedLabel: String?,
-    val previewLine: String
-)
-
-@Immutable
-data class LabelArchiveSummary(
-    val normalizedKey: String,
-    val displayLabel: String,
-    val assignedIconKey: String = "",
-    val categoryId: String = CategoryCatalog.OTHER_ID,
-    val categoryEmoji: String = CategoryCatalog.OTHER.emoji,
-    val categoryColorArgb: Long = CategoryCatalog.OTHER.colorArgb,
-    val isUserOverridden: Boolean = false,
-    val occurrenceCount: Int = 1,
-    val totalCanonicalAmount: String = "",
-    val lastCanonicalAmount: String = "",
-    val lastDetailNote: String = "",
-    val lastUsedAtMillis: Long = 0L
-)
-
-@Immutable
-data class AutoCategorySummary(
-    val category: CategoryMeta,
-    val noteCount: Int,
-    val totalCanonicalAmount: String,
-    val latestNotePreview: String,
-    val latestActivityMillis: Long
-)
-
-@Immutable
-data class CategoryPickerTarget(
-    val noteLabel: String,
-    val currentCategoryId: String,
-    val tokenId: Long? = null
-)
-
-@Immutable
-data class HistoryGroupSummary(
-    val group: HistoryGroupEntity,
-    val noteCount: Int,
-    val memberUuids: Set<String>,
-    val totalCanonicalAmount: String,
-    val latestNotePreview: String,
-    val latestActivityMillis: Long
-)
-
-enum class HistoryTab {
-    ALL_NOTES,
-    CATEGORIES,
-    GROUPS
-}
-
-enum class DeskZone {
-    CALCULATOR,
-    MATH_NOTEBOOK,
-    HISTORY_NOTEBOOK
-}
-
-@Immutable
-data class CalculatorUiState(
-    val activeZone: DeskZone = DeskZone.CALCULATOR,
-    val tokens: List<ExprToken> = emptyList(),
-    val liveResult: EvalResult = EvalResult.Empty,
-    val justEvaluated: Boolean = false,
-    val cursor: ExprCursor? = null,
-    val canUndoClear: Boolean = false,
-    val layoutMode: DisplayLayoutMode = DisplayLayoutMode.SMART_FLOW,
-    val detailTokenId: Long? = null,
-    val editingNoteTokenId: Long? = null,
-    val fingerAnimationEnabled: Boolean = true,
-    // Scientific keypad mode (in-place coin-flip) & angle/hyperbolic modifiers
-    val keypadMode: KeypadMode = KeypadMode.STANDARD,
-    val isSecondMode: Boolean = false,
-    val angleMode: AngleMode = AngleMode.DEG,
-    val isHypMode: Boolean = false,
-    val hasAnsMemory: Boolean = false,
-    // Math Notebook: Ratio / Proportion (bidirectional C <-> X)
-    val proportionMode: ProportionMode = ProportionMode.DIRECT,
-    val proportionSolveTarget: ProportionSolveTarget = ProportionSolveTarget.SOLVE_X,
-    val propA: String = "100",
-    val propB: String = "250",
-    val propC: String = "40",
-    val propX: String = "100",
-    val proportionResult: ProportionCalculation = DeskMathCalculators.solveProportion(
-        ProportionMode.DIRECT, "100", "250", "40"
-    ),
-    // Math Notebook: Download Speed & ETA (default 10 GB)
-    val dlTotalSize: String = "10",
-    val dlSizeUnit: FileSizeUnit = FileSizeUnit.GB,
-    val dlDownloaded: String = "",
-    val dlSpeed: String = "100",
-    val dlSpeedUnit: SpeedUnit = SpeedUnit.MBPS_BIT,
-    val downloadResult: DownloadCalculation = DeskMathCalculators.calculateDownload(
-        "10", FileSizeUnit.GB, "", "100", SpeedUnit.MBPS_BIT
-    ),
-    // Math Notebook: Unit Price Comparator (default example: 350 gr — 89 vs 850 gr — 205)
-    val upCategory: UnitPriceCategory = UnitPriceCategory.WEIGHT,
-    val upQtyA: String = "350",
-    val upUnitA: UnitPriceUnit = UnitPriceUnit.GRAM,
-    val upPriceA: String = "89",
-    val upQtyB: String = "850",
-    val upUnitB: UnitPriceUnit = UnitPriceUnit.GRAM,
-    val upPriceB: String = "205",
-    val unitPriceResult: UnitPriceComparison = DeskMathCalculators.compareUnitPrices(
-        UnitPriceCategory.WEIGHT, "350", UnitPriceUnit.GRAM, "89", "850", UnitPriceUnit.GRAM, "205"
-    ),
-    // History Notebook search, date filter, tabs, categories, groups, deleted notes modal, sync status, label archive & feedback
-    val historySearchQuery: String = "",
-    val historyDateFilter: HistoryDateFilter = HistoryDateFilter(),
-    val historyTab: HistoryTab = HistoryTab.ALL_NOTES,
-    val selectedAutoCategoryId: String? = null,
-    val selectedGroupUuid: String? = null,
-    val showGroupEditorModal: Boolean = false,
-    val editingGroupUuid: String? = null,
-    val preselectedGroupEntryUuid: String? = null,
-    val assigningEntryUuid: String? = null,
-    val showLabelArchive: Boolean = false,
-    val showDeletedHistory: Boolean = false,
-    val categoryPickerTarget: CategoryPickerTarget? = null,
-    val documentSyncLocation: String = DocumentsSyncManager.PUBLIC_LOCATION_LABEL,
-    val lastDocumentSyncMillis: Long? = null,
-    val statusBanner: String? = null
-)
 
 class CalculatorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database: AppDatabase = AppDatabase.getInstance(application)
     private val repository: HistoryRepository = HistoryRepository(
-        database.historyDao(),
-        database.labelArchiveDao(),
-        database.historyGroupDao(),
-        database.userCategoryOverrideDao()
+        historyDao = database.historyDao(),
+        labelArchiveDao = database.labelArchiveDao(),
+        historyGroupDao = database.historyGroupDao(),
+        userCategoryOverrideDao = database.userCategoryOverrideDao(),
+        transactionRunner = RoomTransactionRunner(database)
     )
     private val documentsSyncManager: DocumentsSyncManager = DocumentsSyncManager(application)
     private val workspacePreferences: WorkspacePreferences = WorkspacePreferences(application)
@@ -700,20 +453,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _categorizerEngine = MutableStateFlow(NoteCategorizerEngine.EMPTY)
     private val initialDocumentsCheckDone = CompletableDeferred<Unit>()
     private val autoImportMutex = Mutex()
-    private val parsedCacheEpoch = AtomicInteger(1)
-    private val parsedTokensCacheLock = Any()
-    private val parsedTokensCache = object : LinkedHashMap<Long, CachedParsedRecord>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, CachedParsedRecord>?): Boolean {
-            return size > PARSED_CACHE_MAX_SIZE
-        }
-    }
+    private val ledgerAggregator = HistoryLedgerAggregator()
     private var pendingCategorizeJob: Job? = null
 
     private fun invalidateParsedHistoryCache() {
-        parsedCacheEpoch.incrementAndGet()
-        synchronized(parsedTokensCacheLock) {
-            parsedTokensCache.clear()
-        }
+        ledgerAggregator.invalidateCache()
     }
 
     val availableCategories: StateFlow<List<CategoryMeta>> =
@@ -759,26 +503,6 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.selectedAutoCategoryId }
         .distinctUntilChanged()
 
-    private data class CachedParsedRecord(
-        val tokensHash: Int,
-        val tokensLen: Int,
-        val titleHash: Int,
-        val epoch: Int,
-        val parsed: ParsedHistoryCacheEntry
-    )
-
-    private data class ParsedHistoryCacheEntry(
-        val tokens: List<FormattedHistoryToken>,
-        val hasAnyTokenLabel: Boolean,
-        val detailNotesLine: String,
-        val deletedPreviewLine: String,
-        val extraSearchBlob: String,
-        val primaryCategoryId: String,
-        val primaryCategoryEmoji: String,
-        val primaryCategoryColorArgb: Long,
-        val primaryNoteLabel: String
-    )
-
     private fun resolveCategoryForLabel(
         rawLabel: String,
         savedCategoryId: String,
@@ -786,188 +510,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         engine: NoteCategorizerEngine,
         overrides: Map<String, String>,
         isTurkish: Boolean
-    ): CategoryResult? {
-        if (rawLabel.isBlank()) return null
-        val normalized = NoteCategorizerNormalizer.normalize(rawLabel)
-        if (NoteCategorizerNormalizer.isBlankOrNumericOnly(normalized)) return null
-        val learnedId = overrides[normalized]
-        if (learnedId != null) {
-            return CategoryResult(
-                category = engine.categoryForId(learnedId),
-                isUserOverridden = true,
-                matchedLayer = 0
-            )
-        }
-        if (isUserOverridden && savedCategoryId.isNotEmpty()) {
-            return CategoryResult(
-                category = engine.categoryForId(savedCategoryId),
-                isUserOverridden = true,
-                matchedLayer = 0
-            )
-        }
-        val activeLang = if (isTurkish) "tr" else "en"
-        return engine.categorizeOrNull(rawLabel, activeLang, overrides)
-    }
-
-    private fun getOrParseHistoryCache(
-        entry: HistoryEntity,
-        engine: NoteCategorizerEngine = _categorizerEngine.value,
-        overrides: Map<String, String> = userCategoryOverridesFlow.value,
-        isTurkish: Boolean = _isTurkishFlow.value
-    ): ParsedHistoryCacheEntry {
-        if (entry.category != HistoryCategory.CALC || entry.tokensJson.length <= 2) {
-            return ParsedHistoryCacheEntry(
-                tokens = emptyList(),
-                hasAnyTokenLabel = false,
-                detailNotesLine = "",
-                deletedPreviewLine = entry.expressionPreview,
-                extraSearchBlob = "",
-                primaryCategoryId = "",
-                primaryCategoryEmoji = "",
-                primaryCategoryColorArgb = 0L,
-                primaryNoteLabel = ""
-            )
-        }
-        val tokensHash = entry.tokensJson.hashCode()
-        val tokensLen = entry.tokensJson.length
-        val titleHash = entry.title.hashCode()
-        val epoch = parsedCacheEpoch.get()
-        synchronized(parsedTokensCacheLock) {
-            val cached = parsedTokensCache[entry.id]
-            if (cached != null &&
-                cached.tokensHash == tokensHash &&
-                cached.tokensLen == tokensLen &&
-                cached.titleHash == titleHash &&
-                cached.epoch == epoch
-            ) {
-                return cached.parsed
-            }
-        }
-        val decoded = BackupJsonCodec.decodeTokens(entry.tokensJson)
-        val formatted = ArrayList<FormattedHistoryToken>(decoded.size)
-        var hasLabel = false
-        var bestPrimaryCat: CategoryMeta? = null
-        var bestPrimaryLabel = ""
-        val details = StringBuilder()
-        val preview = StringBuilder()
-        val searchBlob = StringBuilder()
-        for (idx in decoded.indices) {
-            when (val tok = decoded[idx]) {
-                is ExprToken.NumberToken -> {
-                    val pretty = NumberFormatter.formatCanonicalForDisplay(tok.rawValue)
-                    val catRes = if (tok.label.isNotBlank()) {
-                        hasLabel = true
-                        resolveCategoryForLabel(
-                            rawLabel = tok.label,
-                            savedCategoryId = tok.categoryId,
-                            isUserOverridden = tok.isUserOverridden,
-                            engine = engine,
-                            overrides = overrides,
-                            isTurkish = isTurkish
-                        )
-                    } else {
-                        null
-                    }
-                    val catMeta = catRes?.category
-                    if (catMeta != null) {
-                        if (bestPrimaryCat == null || catMeta.priority > bestPrimaryCat.priority) {
-                            bestPrimaryCat = catMeta
-                            bestPrimaryLabel = tok.label.trim()
-                        }
-                        searchBlob.append(' ').append(catMeta.nameTr).append(' ').append(catMeta.nameEn)
-                    }
-                    if (tok.label.isNotBlank()) {
-                        searchBlob.append(' ').append(tok.label)
-                    }
-                    if (tok.detailNote.isNotBlank()) {
-                        searchBlob.append(' ').append(tok.detailNote)
-                    }
-                    if (tok.rawValue.isNotBlank()) {
-                        searchBlob.append(' ').append(tok.rawValue)
-                    }
-                    formatted.add(
-                        FormattedHistoryToken.NumberItem(
-                            formattedValue = pretty,
-                            label = tok.label,
-                            categoryId = catMeta?.id.orEmpty(),
-                            categoryEmoji = catMeta?.emoji.orEmpty()
-                        )
-                    )
-                    if (tok.detailNote.isNotBlank()) {
-                        if (details.isNotEmpty()) details.append(" · ")
-                        val prefix = tok.label.ifBlank { pretty }
-                        details.append(prefix).append(": ").append(tok.detailNote)
-                    }
-                    if (preview.isNotEmpty()) preview.append(' ')
-                    if (tok.label.isNotBlank()) {
-                        preview.append(tok.label).append(": ").append(pretty)
-                    } else {
-                        preview.append(pretty)
-                    }
-                }
-                is ExprToken.OperatorToken -> {
-                    formatted.add(FormattedHistoryToken.OperatorItem(tok.op.symbol))
-                    if (preview.isNotEmpty()) preview.append(' ')
-                    preview.append(tok.op.symbol)
-                }
-                is ExprToken.ParenToken -> {
-                    val sym = if (tok.isOpen) "(" else ")"
-                    formatted.add(FormattedHistoryToken.ParenItem(sym))
-                    if (preview.isNotEmpty()) preview.append(' ')
-                    preview.append(sym)
-                }
-                is ExprToken.FunctionToken -> {
-                    formatted.add(FormattedHistoryToken.OperatorItem(tok.func.symbol))
-                    if (preview.isNotEmpty()) preview.append(' ')
-                    preview.append(tok.func.symbol)
-                }
-                is ExprToken.ConstantToken -> {
-                    formatted.add(FormattedHistoryToken.OperatorItem(tok.constant.symbol))
-                    if (preview.isNotEmpty()) preview.append(' ')
-                    preview.append(tok.constant.symbol)
-                }
-            }
-        }
-        // Fallback: if entry has a custom title (e.g. from '=' annotation) but no labeled token
-        if (bestPrimaryCat == null && entry.title.isNotBlank() &&
-            entry.title != "Hesaplama" && entry.title != "Calculation"
-        ) {
-            val titleCat = resolveCategoryForLabel(
-                rawLabel = entry.title,
-                savedCategoryId = "",
-                isUserOverridden = false,
-                engine = engine,
-                overrides = overrides,
-                isTurkish = isTurkish
-            )?.category
-            if (titleCat != null) {
-                bestPrimaryCat = titleCat
-                bestPrimaryLabel = entry.title.trim()
-                searchBlob.append(' ').append(titleCat.nameTr).append(' ').append(titleCat.nameEn)
-            }
-        }
-        val built = ParsedHistoryCacheEntry(
-            tokens = formatted,
-            hasAnyTokenLabel = hasLabel,
-            detailNotesLine = details.toString(),
-            deletedPreviewLine = if (preview.isNotEmpty()) preview.toString() else entry.expressionPreview,
-            extraSearchBlob = searchBlob.toString(),
-            primaryCategoryId = bestPrimaryCat?.id.orEmpty(),
-            primaryCategoryEmoji = bestPrimaryCat?.emoji.orEmpty(),
-            primaryCategoryColorArgb = bestPrimaryCat?.colorArgb ?: 0L,
-            primaryNoteLabel = bestPrimaryLabel
-        )
-        synchronized(parsedTokensCacheLock) {
-            parsedTokensCache[entry.id] = CachedParsedRecord(
-                tokensHash = tokensHash,
-                tokensLen = tokensLen,
-                titleHash = titleHash,
-                epoch = epoch,
-                parsed = built
-            )
-        }
-        return built
-    }
+    ): CategoryResult? = ledgerAggregator.resolveCategoryForLabel(
+        rawLabel = rawLabel,
+        savedCategoryId = savedCategoryId,
+        isUserOverridden = isUserOverridden,
+        engine = engine,
+        overrides = overrides,
+        isTurkish = isTurkish
+    )
 
     private fun buildHistoryCardModel(
         entry: HistoryEntity,
@@ -975,45 +525,23 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         isTurkish: Boolean,
         engine: NoteCategorizerEngine = _categorizerEngine.value,
         overrides: Map<String, String> = userCategoryOverridesFlow.value
-    ): HistoryCardUiModel {
-        val parsed = getOrParseHistoryCache(entry, engine, overrides, isTurkish)
-        val fmt = if (isTurkish) CardDateFormatTr.get()!! else CardDateFormatEn.get()!!
-        val dateLabel = fmt.format(Date(entry.createdAtMillis))
-        val groupBadge = when {
-            groupNames.isEmpty() -> ""
-            groupNames.size == 1 -> groupNames.first()
-            else -> "${groupNames.first()} +${groupNames.size - 1}"
-        }
-        return HistoryCardUiModel(
-            entry = entry,
-            dateLabel = dateLabel,
-            groupBadgeText = groupBadge,
-            hasGroups = groupNames.isNotEmpty(),
-            tokens = parsed.tokens,
-            hasAnyTokenLabel = parsed.hasAnyTokenLabel,
-            detailNotesLine = parsed.detailNotesLine,
-            primaryCategoryId = parsed.primaryCategoryId,
-            primaryCategoryEmoji = parsed.primaryCategoryEmoji,
-            primaryCategoryColorArgb = parsed.primaryCategoryColorArgb,
-            primaryNoteLabel = parsed.primaryNoteLabel
-        )
-    }
+    ): HistoryCardUiModel = ledgerAggregator.buildHistoryCardModel(
+        entry = entry,
+        groupNames = groupNames,
+        isTurkish = isTurkish,
+        engine = engine,
+        overrides = overrides
+    )
 
     private fun buildDeletedCardModel(
         entry: HistoryEntity,
         isTurkish: Boolean
-    ): DeletedHistoryCardUiModel {
-        val parsed = getOrParseHistoryCache(entry, isTurkish = isTurkish)
-        val fmt = if (isTurkish) CardDateFormatTr.get()!! else CardDateFormatEn.get()!!
-        val createdLabel = fmt.format(Date(entry.createdAtMillis))
-        val deletedLabel = entry.deletedAtMillis?.let { fmt.format(Date(it)) }
-        return DeletedHistoryCardUiModel(
-            entry = entry,
-            createdLabel = createdLabel,
-            deletedLabel = deletedLabel,
-            previewLine = parsed.deletedPreviewLine
-        )
-    }
+    ): DeletedHistoryCardUiModel = ledgerAggregator.buildDeletedCardModel(
+        entry = entry,
+        isTurkish = isTurkish,
+        engine = _categorizerEngine.value,
+        overrides = userCategoryOverridesFlow.value
+    )
 
     val historyCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
         combine(
@@ -1253,11 +781,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 repository.allHistory,
                 repository.allLabels,
                 repository.activeGroups,
-                repository.activeGroupItems
-            ) { entries, labels, groups, groupItems ->
-                SyncPayload(entries, labels, groups, groupItems)
+                repository.activeGroupItems,
+                repository.activeCategoryOverrides
+            ) { entries, labels, groups, groupItems, categoryOverrides ->
+                SyncPayload(entries, labels, groups, groupItems, categoryOverrides)
             }.collectLatest { payload ->
-                if (payload.entries.isEmpty() && payload.labels.isEmpty() && payload.groups.isEmpty()) {
+                if (payload.entries.isEmpty() &&
+                    payload.labels.isEmpty() &&
+                    payload.groups.isEmpty() &&
+                    payload.categoryOverrides.isEmpty()
+                ) {
                     return@collectLatest
                 }
                 val totalCount = payload.entries.size
@@ -1273,7 +806,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                         labels = payload.labels,
                         isTurkish = isAppTurkish(),
                         groups = payload.groups,
-                        groupItems = payload.groupItems
+                        groupItems = payload.groupItems,
+                        categoryOverrides = payload.categoryOverrides
                     )
                 }
                 val result = withContext(Dispatchers.IO) {
@@ -1349,12 +883,20 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 runCatching {
                     val summary = repository.importBackupAutoDetect(rawContent)
                     repository.backfillLabelsFromHistory()
-                    if (sourceUri != null && (summary.importedCount > 0 || summary.skippedDuplicates > 0)) {
+                    if (sourceUri != null && (
+                            summary.importedCount > 0 ||
+                                summary.skippedDuplicates > 0 ||
+                                summary.importedOverridesCount > 0
+                            )
+                    ) {
                         documentsSyncManager.rememberSafBackupUri(sourceUri)
                     }
                     if (summary.importedCount > 0) {
                         documentsSyncManager.markImportedHash(DocumentsSyncManager.computeContentHash(rawContent))
                         showBanner(appStr(R.string.status_imported_only, summary.importedCount))
+                    } else if (summary.importedOverridesCount > 0) {
+                        documentsSyncManager.markImportedHash(DocumentsSyncManager.computeContentHash(rawContent))
+                        showBanner(appStr(R.string.status_imported_only, summary.importedOverridesCount))
                     } else if (summary.skippedDuplicates > 0) {
                         showBanner(appStr(R.string.status_imported_only, summary.skippedDuplicates))
                     } else {
@@ -1384,7 +926,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     if (shouldImport) {
                         val summary = repository.importBackupAutoDetect(latest.content)
                         repository.backfillLabelsFromHistory()
-                        if (summary.importedCount > 0 || summary.skippedDuplicates > 0) {
+                        if (summary.importedCount > 0 ||
+                            summary.skippedDuplicates > 0 ||
+                            summary.importedOverridesCount > 0
+                        ) {
                             documentsSyncManager.markImportedHash(latest.contentHash)
                         }
                         if (summary.importedCount > 0 && (notifyIfImported || !dbHasDataBefore)) {
@@ -1416,115 +961,30 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val entries: List<HistoryEntity>,
         val labels: List<LabelArchiveEntity>,
         val groups: List<HistoryGroupEntity>,
-        val groupItems: List<HistoryGroupItemEntity>
+        val groupItems: List<HistoryGroupItemEntity>,
+        val categoryOverrides: List<UserCategoryOverrideEntity>
     )
 
-    private fun matchesHistorySearch(item: HistoryEntity, query: String): Boolean {
-        if (item.title.contains(query, ignoreCase = true) ||
-            item.expressionPreview.contains(query, ignoreCase = true) ||
-            item.displayResult.contains(query, ignoreCase = true) ||
-            item.canonicalResult.contains(query, ignoreCase = true)
-        ) {
-            return true
-        }
-        if (item.category == HistoryCategory.CALC && item.tokensJson.length > 2) {
-            val parsed = getOrParseHistoryCache(item)
-            if (parsed.extraSearchBlob.contains(query, ignoreCase = true)) {
-                return true
-            }
-        }
-        return false
-    }
+    private fun matchesHistorySearch(item: HistoryEntity, query: String): Boolean =
+        ledgerAggregator.matchesHistorySearch(
+            item = item,
+            query = query,
+            engine = _categorizerEngine.value,
+            overrides = userCategoryOverridesFlow.value,
+            isTurkish = _isTurkishFlow.value
+        )
 
     private fun buildAutoCategorySummaries(
         entries: List<HistoryEntity>,
         isTurkish: Boolean,
         engine: NoteCategorizerEngine,
         overrides: Map<String, String>
-    ): List<AutoCategorySummary> {
-        if (entries.isEmpty()) return emptyList()
-        data class MutableCatAgg(
-            val category: CategoryMeta,
-            val entryUuids: HashSet<String> = HashSet(),
-            var totalSum: BigDecimal = BigDecimal.ZERO,
-            var hasNumeric: Boolean = false,
-            var latestMillis: Long = Long.MIN_VALUE,
-            var latestPreview: String = ""
-        )
-
-        val map = LinkedHashMap<String, MutableCatAgg>()
-
-        fun accumulate(
-            cat: CategoryMeta,
-            entry: HistoryEntity,
-            canonicalAmount: String,
-            previewText: String
-        ) {
-            val agg = map.getOrPut(cat.id) { MutableCatAgg(cat) }
-            agg.entryUuids.add(entry.uuid)
-            if (entry.createdAtMillis > agg.latestMillis) {
-                agg.latestMillis = entry.createdAtMillis
-                agg.latestPreview = previewText
-            }
-            val bd = canonicalAmount.toBigDecimalOrNull()
-            if (bd != null && NumberFormatter.isWithinExponentBounds(bd)) {
-                val nextSum = agg.totalSum.add(bd, LABEL_SUM_MC)
-                if (NumberFormatter.isWithinExponentBounds(nextSum)) {
-                    agg.totalSum = nextSum
-                    agg.hasNumeric = true
-                }
-            }
-        }
-
-        for (entry in entries) {
-            if (entry.category != HistoryCategory.CALC) continue
-            val decoded = BackupJsonCodec.decodeTokens(entry.tokensJson)
-            var foundLabeledToken = false
-            for (tok in decoded) {
-                if (tok is ExprToken.NumberToken && tok.label.isNotBlank()) {
-                    val cat = resolveCategoryForLabel(
-                        rawLabel = tok.label,
-                        savedCategoryId = tok.categoryId,
-                        isUserOverridden = tok.isUserOverridden,
-                        engine = engine,
-                        overrides = overrides,
-                        isTurkish = isTurkish
-                    )?.category ?: continue
-                    foundLabeledToken = true
-                    val pretty = NumberFormatter.formatCanonicalForDisplay(tok.rawValue)
-                    accumulate(cat, entry, tok.rawValue, "${tok.label} · $pretty")
-                }
-            }
-            if (!foundLabeledToken && entry.title.isNotBlank() &&
-                entry.title != "Hesaplama" && entry.title != "Calculation"
-            ) {
-                val cat = resolveCategoryForLabel(
-                    rawLabel = entry.title,
-                    savedCategoryId = "",
-                    isUserOverridden = false,
-                    engine = engine,
-                    overrides = overrides,
-                    isTurkish = isTurkish
-                )?.category
-                if (cat != null) {
-                    accumulate(cat, entry, entry.canonicalResult, "${entry.title} = ${entry.displayResult}")
-                }
-            }
-        }
-
-        return map.values.map { agg ->
-            AutoCategorySummary(
-                category = agg.category,
-                noteCount = agg.entryUuids.size,
-                totalCanonicalAmount = if (agg.hasNumeric) NumberFormatter.toCanonical(agg.totalSum) else "",
-                latestNotePreview = agg.latestPreview,
-                latestActivityMillis = if (agg.latestMillis == Long.MIN_VALUE) 0L else agg.latestMillis
-            )
-        }.sortedWith(
-            compareByDescending<AutoCategorySummary> { it.noteCount }
-                .thenByDescending { it.latestActivityMillis }
-        )
-    }
+    ): List<AutoCategorySummary> = ledgerAggregator.buildAutoCategorySummaries(
+        entries = entries,
+        isTurkish = isTurkish,
+        engine = engine,
+        overrides = overrides
+    )
 
     private fun buildHistoryGroupSummaries(
         groups: List<HistoryGroupEntity>,
@@ -1532,84 +992,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         activeEntries: List<HistoryEntity>,
         query: String,
         dateFilter: HistoryDateFilter
-    ): List<HistoryGroupSummary> {
-        if (groups.isEmpty()) return emptyList()
-        val entryByUuid = activeEntries.associateBy { it.uuid }
-        val itemsByGroup = items.groupBy { it.groupUuid }
-        val result = ArrayList<HistoryGroupSummary>(groups.size)
-
-        for (group in groups) {
-            val links = itemsByGroup[group.uuid].orEmpty()
-            val members = ArrayList<HistoryEntity>(links.size)
-            val memberUuids = LinkedHashSet<String>(links.size)
-            for (link in links) {
-                val entry = entryByUuid[link.historyUuid]
-                if (entry != null) {
-                    members.add(entry)
-                    memberUuids.add(entry.uuid)
-                }
-            }
-            val cal = if (dateFilter.isActive) Calendar.getInstance() else null
-            if (dateFilter.isActive && cal != null) {
-                val hasDateMatch = members.any { dateFilter.matchesTimestamp(it.createdAtMillis, cal) } ||
-                    (members.isEmpty() && dateFilter.matchesTimestamp(group.createdAtMillis, cal))
-                if (!hasDateMatch) continue
-            }
-            if (query.isNotEmpty()) {
-                val groupMatches = group.name.contains(query, ignoreCase = true) ||
-                    members.any {
-                        (!dateFilter.isActive || cal == null || dateFilter.matchesTimestamp(it.createdAtMillis, cal)) &&
-                            matchesHistorySearch(it, query)
-                    }
-                if (!groupMatches) continue
-            }
-
-            var sum = BigDecimal.ZERO
-            var hasNumeric = false
-            var latestMillis = group.createdAtMillis
-            var latestPreview = ""
-            var latestEntryTime = Long.MIN_VALUE
-
-            for (entry in members) {
-                if (entry.createdAtMillis > latestMillis) {
-                    latestMillis = entry.createdAtMillis
-                }
-                if (entry.createdAtMillis > latestEntryTime) {
-                    latestEntryTime = entry.createdAtMillis
-                    latestPreview = if (entry.title.isNotBlank() &&
-                        entry.title != "Hesaplama" &&
-                        entry.title != "Calculation"
-                    ) {
-                        "${entry.title} = ${entry.displayResult}"
-                    } else {
-                        "${entry.expressionPreview} = ${entry.displayResult}"
-                    }
-                }
-                if (entry.category != HistoryCategory.DOWNLOAD && entry.canonicalResult.isNotBlank()) {
-                    val bd = entry.canonicalResult.toBigDecimalOrNull()
-                    if (bd != null && NumberFormatter.isWithinExponentBounds(bd)) {
-                        val nextSum = sum.add(bd, LABEL_SUM_MC)
-                        if (NumberFormatter.isWithinExponentBounds(nextSum)) {
-                            sum = nextSum
-                            hasNumeric = true
-                        }
-                    }
-                }
-            }
-
-            result.add(
-                HistoryGroupSummary(
-                    group = group,
-                    noteCount = members.size,
-                    memberUuids = memberUuids,
-                    totalCanonicalAmount = if (hasNumeric) NumberFormatter.toCanonical(sum) else "",
-                    latestNotePreview = latestPreview,
-                    latestActivityMillis = latestMillis
-                )
-            )
-        }
-        return result
-    }
+    ): List<HistoryGroupSummary> = ledgerAggregator.buildHistoryGroupSummaries(
+        groups = groups,
+        items = items,
+        activeEntries = activeEntries,
+        query = query,
+        dateFilter = dateFilter,
+        engine = _categorizerEngine.value,
+        overrides = userCategoryOverridesFlow.value,
+        isTurkish = _isTurkishFlow.value
+    )
 
     private fun buildLabelArchiveSummaries(
         archivedLabels: List<LabelArchiveEntity>,
@@ -1617,102 +1009,13 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         engine: NoteCategorizerEngine,
         overrides: Map<String, String>,
         isTurkish: Boolean
-    ): List<LabelArchiveSummary> {
-        data class MutableAgg(
-            val normalizedKey: String,
-            var displayLabel: String,
-            var assignedIconKey: String,
-            var countFromHistory: Int = 0,
-            var archivedCount: Int = 0,
-            var totalSum: BigDecimal = BigDecimal.ZERO,
-            var hasNumericAmount: Boolean = false,
-            var lastCanonicalAmount: String = "",
-            var lastDetailNote: String = "",
-            var lastUsedAtMillis: Long = 0L
-        )
-
-        val map = LinkedHashMap<String, MutableAgg>()
-        archivedLabels.forEach { entity ->
-            map[entity.normalizedKey] = MutableAgg(
-                normalizedKey = entity.normalizedKey,
-                displayLabel = entity.displayLabel,
-                assignedIconKey = entity.assignedIconKey,
-                archivedCount = entity.usageCount,
-                lastCanonicalAmount = entity.lastCanonicalAmount,
-                lastDetailNote = entity.lastDetailNote,
-                lastUsedAtMillis = entity.lastUsedAtMillis
-            )
-        }
-
-        // Scan history oldest -> newest so sums and latest values are exact
-        allEntries.asReversed().forEach { entry ->
-            if (entry.category != HistoryCategory.CALC) return@forEach
-            val tokens = BackupJsonCodec.decodeTokens(entry.tokensJson)
-            tokens.filterIsInstance<ExprToken.NumberToken>().forEach { token ->
-                val cleaned = token.label.trim().replace(WHITESPACE_REGEX, " ")
-                if (cleaned.isEmpty()) return@forEach
-                val key = LabelArchiveEntity.normalizeKey(cleaned)
-                val agg = map.getOrPut(key) {
-                    MutableAgg(
-                        normalizedKey = key,
-                        displayLabel = cleaned,
-                        assignedIconKey = ""
-                    )
-                }
-                agg.countFromHistory++
-                val bd = token.rawValue.toBigDecimalOrNull()
-                if (bd != null && NumberFormatter.isWithinExponentBounds(bd)) {
-                    val sum = agg.totalSum.add(bd, LABEL_SUM_MC)
-                    if (NumberFormatter.isWithinExponentBounds(sum)) {
-                        agg.totalSum = sum
-                        agg.hasNumericAmount = true
-                    }
-                }
-                if (entry.createdAtMillis >= agg.lastUsedAtMillis) {
-                    agg.displayLabel = cleaned
-                    agg.lastUsedAtMillis = entry.createdAtMillis
-                    val canonical = NumberFormatter.sanitizeToCanonical(token.rawValue)
-                    if (canonical != null) {
-                        agg.lastCanonicalAmount = canonical
-                    }
-                    if (token.detailNote.isNotBlank()) {
-                        agg.lastDetailNote = token.detailNote.trim()
-                    }
-                }
-            }
-        }
-
-        return map.values.map { agg ->
-            val totalStr = if (agg.hasNumericAmount) {
-                NumberFormatter.toCanonical(agg.totalSum)
-            } else {
-                agg.lastCanonicalAmount
-            }
-            val catRes = resolveCategoryForLabel(
-                rawLabel = agg.displayLabel,
-                savedCategoryId = agg.assignedIconKey,
-                isUserOverridden = false,
-                engine = engine,
-                overrides = overrides,
-                isTurkish = isTurkish
-            )
-            val catMeta = catRes?.category ?: CategoryCatalog.OTHER
-            LabelArchiveSummary(
-                normalizedKey = agg.normalizedKey,
-                displayLabel = agg.displayLabel,
-                assignedIconKey = agg.assignedIconKey,
-                categoryId = catMeta.id,
-                categoryEmoji = catMeta.emoji,
-                categoryColorArgb = catMeta.colorArgb,
-                isUserOverridden = catRes?.isUserOverridden ?: false,
-                occurrenceCount = maxOf(agg.countFromHistory, agg.archivedCount, 1),
-                totalCanonicalAmount = totalStr,
-                lastCanonicalAmount = agg.lastCanonicalAmount,
-                lastDetailNote = agg.lastDetailNote,
-                lastUsedAtMillis = agg.lastUsedAtMillis
-            )
-        }.sortedByDescending { it.lastUsedAtMillis }
-    }
+    ): List<LabelArchiveSummary> = ledgerAggregator.buildLabelArchiveSummaries(
+        archivedLabels = archivedLabels,
+        allEntries = allEntries,
+        engine = engine,
+        overrides = overrides,
+        isTurkish = isTurkish
+    )
 
     private fun nextId(): Long = tokenIdGen.getAndIncrement()
 
@@ -3225,16 +2528,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     companion object {
-        private const val PARSED_CACHE_MAX_SIZE = 4096
         private const val HISTORY_PAGE_SIZE = 120
         private const val DELETED_PAGE_SIZE = 100
-        private val WHITESPACE_REGEX = Regex("\\s+")
-        private val LABEL_SUM_MC = MathContext(64, RoundingMode.HALF_UP)
-        private val CardDateFormatTr = ThreadLocal.withInitial {
-            SimpleDateFormat("dd MMM · HH:mm", AppLocale.TURKISH)
-        }
-        private val CardDateFormatEn = ThreadLocal.withInitial {
-            SimpleDateFormat("dd MMM · HH:mm", AppLocale.ENGLISH)
-        }
     }
 }
