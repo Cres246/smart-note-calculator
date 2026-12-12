@@ -26,16 +26,20 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,8 +48,11 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,7 +76,9 @@ import com.example.ui.theme.NotebookRedRule
 import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.ui.theme.TerracottaAccent
 import com.example.ui.viewmodel.DeletedHistoryCardUiModel
+import com.example.ui.viewmodel.HistoryDateFilter
 import com.example.ui.viewmodel.ImmutableListBox
+import com.example.util.AppLocale
 import kotlin.math.roundToInt
 
 private val ModalPaperSurface = Color(0xFFFDFBF6)
@@ -95,6 +104,32 @@ private val ModalTitleStyle = TextStyle(
     fontSize = 21.sp,
     fontWeight = FontWeight.Bold,
     letterSpacing = (-0.3).sp,
+    color = FountainPenBlue,
+    platformStyle = NoFontPadding
+)
+private val ModalSearchPlaceholderStyle = TextStyle(
+    fontFamily = EditorialFontFamily,
+    fontSize = 14.5.sp,
+    color = GraphiteMuted.copy(alpha = 0.65f),
+    platformStyle = NoFontPadding
+)
+private val ModalSearchInputStyle = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontSize = 13.5.sp,
+    color = GraphiteInk,
+    platformStyle = NoFontPadding
+)
+private val ModalDateTriggerStyle = TextStyle(
+    fontFamily = EditorialFontFamily,
+    fontSize = 13.sp,
+    fontWeight = FontWeight.Medium,
+    color = GraphiteMuted.copy(alpha = 0.62f),
+    platformStyle = NoFontPadding
+)
+private val ModalDateChipStyle = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontSize = 10.5.sp,
+    fontWeight = FontWeight.SemiBold,
     color = FountainPenBlue,
     platformStyle = NoFontPadding
 )
@@ -154,17 +189,24 @@ private val DeletedAtStyle = TextStyle(
 
 /**
  * Stationery-styled recovery modal displaying soft-deleted notes & calculations
- * so users can restore any entry back into the active History Notebook with one tap.
+ * with instant text search, date filtering (created or deleted date), and one-tap restore.
  *
- * 120Hz performance guarantees (identical visual design):
+ * 120Hz performance guarantees:
  * - Zero `BoxWithConstraints` subcomposition on open.
  * - Zero JSON decoding or `SimpleDateFormat` calls on the main thread (pre-formatted models).
- * - Static header/margin rules separated from scroll-synced list rules + per-card GPU RenderNode.
+ * - SQL-windowed progressive loading (`DELETED_PAGE_SIZE = 100`) prevents bloat on 10,000+ archives.
+ * - Static header/search/margin rules separated from scroll-synced list rules + per-card GPU RenderNode.
  */
 @Composable
 fun DeletedHistoryModal(
     entriesBox: ImmutableListBox<DeletedHistoryCardUiModel>,
     totalDeletedCount: Int = entriesBox.items.size,
+    searchQuery: String = "",
+    dateFilter: HistoryDateFilter = HistoryDateFilter(),
+    availableYears: List<Int> = emptyList(),
+    onSearchChange: (String) -> Unit = {},
+    onUpdateDateFilter: (HistoryDateFilter) -> Unit = {},
+    onClearDateFilter: () -> Unit = {},
     hasMoreEntries: Boolean = false,
     onLoadMoreEntries: () -> Unit = {},
     onRestoreEntry: (HistoryEntity) -> Unit,
@@ -173,10 +215,25 @@ fun DeletedHistoryModal(
 ) {
     val entries = entriesBox.items
     val effectiveTotalCount = maxOf(totalDeletedCount, entries.size)
+    val hasActiveFilter = searchQuery.isNotBlank() || dateFilter.isActive
     val density = LocalDensity.current
+    val isTurkish = AppLocale.isTurkish(LocalContext.current)
     val listState = rememberLazyListState()
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
+    var showDatePickerDialog by remember { mutableStateOf(false) }
+
+    // Scroll back to top whenever the user changes search or date filters
+    var appliedFilterKey by remember { mutableStateOf(Pair(searchQuery, dateFilter)) }
+    LaunchedEffect(searchQuery, dateFilter) {
+        val currentKey = Pair(searchQuery, dateFilter)
+        if (currentKey != appliedFilterKey) {
+            appliedFilterKey = currentKey
+            if (listState.firstVisibleItemIndex != 0 || listState.firstVisibleItemScrollOffset != 0) {
+                listState.scrollToItem(0, 0)
+            }
+        }
+    }
 
     // Seamlessly expand progressive deleted-records window as the user scrolls down
     val shouldLoadMore by remember(hasMoreEntries, entries.size, listState) {
@@ -200,8 +257,9 @@ fun DeletedHistoryModal(
     }
     val linePx = linePxInt.toFloat()
     val lineDp = remember(density, linePxInt) { with(density) { linePxInt.toDp() } }
-    val headerHeightDp = remember(density, linePxInt) { with(density) { (linePxInt * 2).toDp() } }
+    val twoLinesDp = remember(density, linePxInt) { with(density) { (linePxInt * 2).toDp() } }
     val headerBottomPx = 2f * linePx
+    val listTopPx = 4f * linePx
 
     Box(
         modifier = modifier
@@ -242,9 +300,11 @@ fun DeletedHistoryModal(
                     val headerBorderStroke = 1.dp.toPx()
                     val marginStroke = 1.dp.toPx()
                     onDrawBehind {
-                        // Static header rules (line 1 and line 2) + vertical red margin (cached!)
+                        // Static header + search bar rules (lines 1..4) + vertical red margin (cached!)
                         drawLine(ModalRuleBlue, Offset(0f, linePx), Offset(size.width, linePx), stroke)
                         drawLine(ModalPaperBorder, Offset(0f, headerBottomPx), Offset(size.width, headerBottomPx), headerBorderStroke)
+                        drawLine(ModalRuleBlue, Offset(0f, 3f * linePx), Offset(size.width, 3f * linePx), stroke)
+                        drawLine(ModalRuleBlue, Offset(0f, listTopPx), Offset(size.width, listTopPx), stroke)
                         drawLine(ModalRedMargin, Offset(linePx, 0f), Offset(linePx, size.height), marginStroke)
                     }
                 }
@@ -256,7 +316,7 @@ fun DeletedHistoryModal(
                 listState = listState,
                 linePxInt = linePxInt,
                 linePx = linePx,
-                headerBottomPx = headerBottomPx
+                headerBottomPx = listTopPx
             )
 
             Column(
@@ -268,7 +328,7 @@ fun DeletedHistoryModal(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(headerHeightDp),
+                        .height(twoLinesDp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.Bottom
                 ) {
@@ -280,11 +340,14 @@ fun DeletedHistoryModal(
                         },
                         style = ModalTitleStyle,
                         maxLines = 1,
-                        modifier = Modifier.padding(bottom = 2.dp)
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(bottom = 2.dp, end = 6.dp)
                     )
                     Box(
                         modifier = Modifier
-                            .size(headerHeightDp)
+                            .size(twoLinesDp)
                             .clickable(onClick = onDismiss)
                             .testTag("deleted_history_close_button"),
                         contentAlignment = Alignment.BottomEnd
@@ -305,6 +368,119 @@ fun DeletedHistoryModal(
                     }
                 }
 
+                // Search + Inline Date Filter bar: exact 2 ruled lines tall (lines 2..4), resting cleanly on line 4
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(twoLinesDp),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(lineDp)
+                            .clip(CardCornerShape)
+                            .background(Color(0x28FFFFFF))
+                            .drawBehind {
+                                drawLine(
+                                    color = FountainPenBlue.copy(alpha = 0.48f),
+                                    start = Offset(0f, size.height - 0.6.dp.toPx()),
+                                    end = Offset(size.width, size.height - 0.6.dp.toPx()),
+                                    strokeWidth = 1.15.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                            .padding(horizontal = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Search,
+                            contentDescription = stringResource(id = R.string.cd_search_deleted),
+                            tint = GraphiteMuted.copy(alpha = 0.80f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(bottom = 2.dp),
+                            contentAlignment = Alignment.BottomStart
+                        ) {
+                            if (searchQuery.isEmpty()) {
+                                Text(
+                                    text = stringResource(id = R.string.history_search_placeholder),
+                                    style = ModalSearchPlaceholderStyle,
+                                    maxLines = 1
+                                )
+                            }
+                            BasicTextField(
+                                value = searchQuery,
+                                onValueChange = onSearchChange,
+                                singleLine = true,
+                                cursorBrush = SolidColor(FountainPenBlue),
+                                textStyle = ModalSearchInputStyle,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("deleted_search_input")
+                            )
+                        }
+                        if (searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(id = R.string.cd_close),
+                                tint = GraphiteMuted.copy(alpha = 0.78f),
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onSearchChange("") }
+                                    .testTag("deleted_search_clear")
+                            )
+                        }
+                        if (dateFilter.isActive) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(CardCornerShape)
+                                    .background(FountainPenBlue.copy(alpha = 0.11f))
+                                    .border(0.7.dp, FountainPenBlue.copy(alpha = 0.35f), CardCornerShape)
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = formatDateFilterSummary(dateFilter, isTurkish),
+                                    style = ModalDateChipStyle,
+                                    maxLines = 1,
+                                    modifier = Modifier
+                                        .clickable { showDatePickerDialog = true }
+                                        .testTag("deleted_date_filter_active_chip")
+                                )
+                                Spacer(modifier = Modifier.width(3.dp))
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(id = R.string.cd_clear_date_filter),
+                                    tint = FountainPenBlue.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clickable(onClick = onClearDateFilter)
+                                        .testTag("deleted_date_filter_clear")
+                                )
+                            }
+                        } else {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(id = R.string.history_date_filter_hint),
+                                style = ModalDateTriggerStyle,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .clip(CardCornerShape)
+                                    .clickable { showDatePickerDialog = true }
+                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    .testTag("deleted_date_filter_trigger")
+                            )
+                        }
+                    }
+                }
+
                 if (entries.isEmpty()) {
                     Box(
                         modifier = Modifier
@@ -313,7 +489,11 @@ fun DeletedHistoryModal(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = stringResource(id = R.string.deleted_modal_empty),
+                            text = if (hasActiveFilter) {
+                                stringResource(id = R.string.history_no_matches)
+                            } else {
+                                stringResource(id = R.string.deleted_modal_empty)
+                            },
                             style = ModalEmptyStyle
                         )
                     }
@@ -350,6 +530,23 @@ fun DeletedHistoryModal(
                 }
             }
         }
+    }
+
+    if (showDatePickerDialog) {
+        HistoryDateFilterDialog(
+            initialFilter = dateFilter,
+            availableYears = availableYears,
+            isTurkish = isTurkish,
+            onApply = { newFilter ->
+                onUpdateDateFilter(newFilter)
+                showDatePickerDialog = false
+            },
+            onClear = {
+                onClearDateFilter()
+                showDatePickerDialog = false
+            },
+            onDismiss = { showDatePickerDialog = false }
+        )
     }
 }
 
@@ -413,8 +610,13 @@ private fun DeletedHistoryCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
+            val cardTitle = if (entry.title.isBlank() || entry.title == "Hesaplama" || entry.title == "Calculation") {
+                defaultTitle
+            } else {
+                entry.title
+            }
             Text(
-                text = entry.title.ifBlank { defaultTitle },
+                text = cardTitle,
                 style = CardTitleStyle,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

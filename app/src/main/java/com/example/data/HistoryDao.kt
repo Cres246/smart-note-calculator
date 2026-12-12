@@ -18,11 +18,64 @@ interface HistoryDao {
     @Query("SELECT * FROM calculation_history WHERE deletedAtMillis IS NULL ORDER BY createdAtMillis DESC, id DESC")
     fun getActiveHistory(): Flow<List<HistoryEntity>>
 
+    @Query("SELECT * FROM calculation_history WHERE deletedAtMillis IS NULL ORDER BY createdAtMillis DESC, id DESC LIMIT :limit")
+    fun getActiveHistoryWindow(limit: Int): Flow<List<HistoryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM calculation_history
+        WHERE deletedAtMillis IS NULL AND createdAtMillis >= :startMillis AND createdAtMillis < :endMillisExclusive
+        ORDER BY createdAtMillis DESC, id DESC
+        """
+    )
+    fun getActiveHistoryByCreatedRange(startMillis: Long, endMillisExclusive: Long): Flow<List<HistoryEntity>>
+
+    @Query("SELECT COUNT(*) FROM calculation_history WHERE deletedAtMillis IS NULL")
+    fun getActiveHistoryCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT DISTINCT CAST(strftime('%Y', createdAtMillis / 1000, 'unixepoch', 'localtime') AS INTEGER)
+        FROM calculation_history
+        WHERE deletedAtMillis IS NULL
+        """
+    )
+    fun getActiveHistoryYears(): Flow<List<Int>>
+
     @Query("SELECT * FROM calculation_history WHERE deletedAtMillis IS NOT NULL ORDER BY deletedAtMillis DESC, id DESC")
     fun getDeletedHistory(): Flow<List<HistoryEntity>>
 
+    @Query("SELECT * FROM calculation_history WHERE deletedAtMillis IS NOT NULL ORDER BY deletedAtMillis DESC, id DESC LIMIT :limit")
+    fun getDeletedHistoryWindow(limit: Int): Flow<List<HistoryEntity>>
+
+    @Query(
+        """
+        SELECT * FROM calculation_history
+        WHERE deletedAtMillis IS NOT NULL
+          AND (
+            (createdAtMillis >= :startMillis AND createdAtMillis < :endMillisExclusive)
+            OR (deletedAtMillis >= :startMillis AND deletedAtMillis < :endMillisExclusive)
+          )
+        ORDER BY deletedAtMillis DESC, id DESC
+        """
+    )
+    fun getDeletedHistoryByDateRange(startMillis: Long, endMillisExclusive: Long): Flow<List<HistoryEntity>>
+
     @Query("SELECT COUNT(*) FROM calculation_history WHERE deletedAtMillis IS NOT NULL")
     fun getDeletedHistoryCount(): Flow<Int>
+
+    @Query(
+        """
+        SELECT DISTINCT CAST(strftime('%Y', createdAtMillis / 1000, 'unixepoch', 'localtime') AS INTEGER)
+        FROM calculation_history
+        WHERE deletedAtMillis IS NOT NULL
+        UNION
+        SELECT DISTINCT CAST(strftime('%Y', deletedAtMillis / 1000, 'unixepoch', 'localtime') AS INTEGER)
+        FROM calculation_history
+        WHERE deletedAtMillis IS NOT NULL
+        """
+    )
+    fun getDeletedHistoryYears(): Flow<List<Int>>
 
     @Query("SELECT EXISTS(SELECT 1 FROM calculation_history LIMIT 1)")
     suspend fun hasAnyHistory(): Boolean

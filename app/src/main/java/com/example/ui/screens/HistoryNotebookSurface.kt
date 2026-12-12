@@ -202,6 +202,7 @@ fun HistoryNotebookSurface(
     selectedAutoCategory: AutoCategorySummary? = null,
     selectedAutoCategoryEntriesBox: ImmutableListBox<HistoryCardUiModel> = ImmutableListBox(),
     groupsBox: ImmutableListBox<HistoryGroupSummary>,
+    groupsCount: Int = groupsBox.items.size,
     selectedGroup: HistoryGroupSummary?,
     selectedGroupEntriesBox: ImmutableListBox<HistoryCardUiModel>,
     activeTab: HistoryTab,
@@ -216,7 +217,6 @@ fun HistoryNotebookSurface(
     onSelectTab: (HistoryTab) -> Unit,
     onOpenAutoCategory: (categoryId: String) -> Unit = {},
     onCloseAutoCategoryDetail: () -> Unit = {},
-    onChangeNoteCategory: (noteLabel: String, currentCategoryId: String) -> Unit = { _, _ -> },
     onOpenCreateGroup: () -> Unit,
     onOpenGroup: (groupUuid: String) -> Unit,
     onCloseGroupDetail: () -> Unit,
@@ -233,6 +233,10 @@ fun HistoryNotebookSurface(
     isHistoryActive: Boolean = true,
     hasMoreEntries: Boolean = false,
     onLoadMoreEntries: () -> Unit = {},
+    hasMoreCategoryEntries: Boolean = false,
+    onLoadMoreCategoryEntries: () -> Unit = {},
+    hasMoreGroupEntries: Boolean = false,
+    onLoadMoreGroupEntries: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     categoriesListState: LazyListState = rememberLazyListState(),
     categoryDetailListState: LazyListState = rememberLazyListState(),
@@ -293,7 +297,7 @@ fun HistoryNotebookSurface(
         }
     }
 
-    // Seamlessly expand progressive history window as the user scrolls toward older entries
+    // Seamlessly expand progressive history windows as the user scrolls toward older entries
     // so even 10,000+ accumulated records stay locked at 120Hz with instant opening.
     val shouldLoadMoreEntries by remember(hasMoreEntries, entries.size, listState) {
         derivedStateOf {
@@ -308,6 +312,48 @@ fun HistoryNotebookSurface(
     LaunchedEffect(shouldLoadMoreEntries, entries.size) {
         if (shouldLoadMoreEntries) {
             onLoadMoreEntries()
+        }
+    }
+
+    val shouldLoadMoreCategoryEntries by remember(
+        showingCategoryDetail,
+        hasMoreCategoryEntries,
+        selectedAutoCategoryEntries.size,
+        categoryDetailListState
+    ) {
+        derivedStateOf {
+            if (!showingCategoryDetail || !hasMoreCategoryEntries || selectedAutoCategoryEntries.isEmpty()) {
+                false
+            } else {
+                val lastVisible = categoryDetailListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (selectedAutoCategoryEntries.size - 24).coerceAtLeast(0)
+            }
+        }
+    }
+    LaunchedEffect(shouldLoadMoreCategoryEntries, selectedAutoCategoryEntries.size) {
+        if (shouldLoadMoreCategoryEntries) {
+            onLoadMoreCategoryEntries()
+        }
+    }
+
+    val shouldLoadMoreGroupEntries by remember(
+        showingGroupDetail,
+        hasMoreGroupEntries,
+        selectedGroupEntries.size,
+        groupDetailListState
+    ) {
+        derivedStateOf {
+            if (!showingGroupDetail || !hasMoreGroupEntries || selectedGroupEntries.isEmpty()) {
+                false
+            } else {
+                val lastVisible = groupDetailListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (selectedGroupEntries.size - 24).coerceAtLeast(0)
+            }
+        }
+    }
+    LaunchedEffect(shouldLoadMoreGroupEntries, selectedGroupEntries.size) {
+        if (shouldLoadMoreGroupEntries) {
+            onLoadMoreGroupEntries()
         }
     }
 
@@ -641,8 +687,8 @@ fun HistoryNotebookSurface(
                         val allSelected = activeTab == HistoryTab.ALL_NOTES
                         val categoriesSelected = activeTab == HistoryTab.CATEGORIES
                         val groupsSelected = activeTab == HistoryTab.GROUPS
-                        val groupsTabLabel = if (groups.isNotEmpty()) {
-                            stringResource(id = R.string.history_tab_groups_count, groups.size)
+                        val groupsTabLabel = if (groupsCount > 0) {
+                            stringResource(id = R.string.history_tab_groups_count, groupsCount)
                         } else {
                             stringResource(id = R.string.history_tab_groups)
                         }
@@ -1147,7 +1193,6 @@ fun HistoryNotebookSurface(
                                             cdAssignGroup = cdAssignGroup,
                                             cdDeleteOrRemove = cdDeleteNote,
                                             onTapEntry = onSelectEntry,
-                                            onChangeCategory = onChangeNoteCategory,
                                             onAssignGroup = onAssignEntryToGroups,
                                             onDeleteEntry = onDeleteEntry,
                                             isRemoveFromGroupMode = false
@@ -1241,7 +1286,6 @@ fun HistoryNotebookSurface(
                                             cdAssignGroup = cdAssignGroup,
                                             cdDeleteOrRemove = cdRemoveFromGroup,
                                             onTapEntry = onSelectEntry,
-                                            onChangeCategory = onChangeNoteCategory,
                                             onAssignGroup = onAssignEntryToGroups,
                                             onDeleteEntry = onRemoveFromThisGroup,
                                             isRemoveFromGroupMode = true
@@ -1297,7 +1341,6 @@ fun HistoryNotebookSurface(
                                             cdAssignGroup = cdAssignGroup,
                                             cdDeleteOrRemove = cdDeleteNote,
                                             onTapEntry = onSelectEntry,
-                                            onChangeCategory = onChangeNoteCategory,
                                             onAssignGroup = onAssignEntryToGroups,
                                             onDeleteEntry = onDeleteEntry,
                                             isRemoveFromGroupMode = false

@@ -109,7 +109,6 @@ import com.example.domain.math.NumberFormatter
 import com.example.util.AppLocale
 import com.example.ui.theme.CasioLcdInk
 import com.example.ui.theme.CasioLcdInkMuted
-import com.example.ui.theme.CasioLegendBlue
 import com.example.ui.theme.CeramicBodyTop
 import com.example.ui.theme.DisplayBezelEdge
 import com.example.ui.theme.EditorialFontFamily
@@ -1124,6 +1123,7 @@ fun ExpressionDisplayCanvas(
                                                         },
                                                         onTokenSingleTap = onTokenSingleTap,
                                                         onTokenLongPress = onLongPressWithHaptic,
+                                                        onOpenCategoryPicker = onOpenCategoryPicker,
                                                         modifier = Modifier.align(Alignment.Bottom)
                                                     )
                                                 }
@@ -1211,7 +1211,8 @@ fun ExpressionDisplayCanvas(
                                 highlightedId = detailTokenId ?: editingNoteTokenId,
                                 onMoveCursor = onMoveCursorWithHaptic,
                                 onSingleTap = onTokenSingleTap,
-                                onLongPress = onLongPressWithHaptic
+                                onLongPress = onLongPressWithHaptic,
+                                onOpenCategoryPicker = onOpenCategoryPicker
                             )
                         }
                     }
@@ -1235,7 +1236,7 @@ fun ExpressionDisplayCanvas(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontSize = 23.sp,
                     fontWeight = FontWeight.Bold,
-                    color = CasioLegendBlue,
+                    color = CasioLcdInk.copy(alpha = 0.56f),
                     modifier = Modifier.padding(bottom = 4.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1403,6 +1404,7 @@ private fun AnnotatedNumberAtomicChip(
     onPlaceCursorInNumber: (rawOffset: Int) -> Unit,
     onTokenSingleTap: (Long) -> Unit,
     onTokenLongPress: (Long) -> Unit,
+    onOpenCategoryPicker: (noteLabel: String, currentCategoryId: String, tokenId: Long?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val formatted = remember(token.rawValue) {
@@ -1437,9 +1439,12 @@ private fun AnnotatedNumberAtomicChip(
     var textLayoutResult by remember(token.id, formatted) { mutableStateOf<TextLayoutResult?>(null) }
     val currentRaw by rememberUpdatedState(token.rawValue)
     val currentFormatted by rememberUpdatedState(formatted)
+    val currentLabel by rememberUpdatedState(token.label)
+    val currentCategoryId by rememberUpdatedState(token.categoryId)
     val currentOnPlaceCursor by rememberUpdatedState(onPlaceCursorInNumber)
     val currentOnSingleTap by rememberUpdatedState(onTokenSingleTap)
     val currentOnLongPress by rememberUpdatedState(onTokenLongPress)
+    val currentOnOpenCategoryPicker by rememberUpdatedState(onOpenCategoryPicker)
 
     Column(
         modifier = modifier
@@ -1457,69 +1462,99 @@ private fun AnnotatedNumberAtomicChip(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         // Refined editorial serif label perched crisply ABOVE the number:
-        // single tap on the note header opens the full detail card; 150ms long press edits the note.
+        // single tap on the category emoji opens the category picker directly;
+        // single tap on the note label opens the full detail card; 150ms long press edits the note.
         if (hasLabel || hasDetail) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .semantics {
-                        onClick {
-                            currentOnSingleTap(token.id)
-                            true
-                        }
-                        onLongClick {
-                            currentOnLongPress(token.id)
-                            true
-                        }
-                    }
-                    .tapOrTimedLongPress(
-                        key = token.id,
-                        scope = gestureScope,
-                        onTap = { currentOnSingleTap(token.id) },
-                        onLongPress = { currentOnLongPress(token.id) }
-                    )
-                    .padding(horizontal = 2.dp)
+                modifier = Modifier.padding(horizontal = 2.dp)
             ) {
-                if (hasLabel) {
-                    if (categoryEmoji.isNotEmpty()) {
+                if (hasLabel && categoryEmoji.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .semantics {
+                                onClick {
+                                    currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
+                                    true
+                                }
+                                onLongClick {
+                                    currentOnLongPress(token.id)
+                                    true
+                                }
+                            }
+                            .tapOrTimedLongPress(
+                                key = Pair(token.id, token.categoryId),
+                                scope = gestureScope,
+                                onTap = {
+                                    currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
+                                },
+                                onLongPress = { currentOnLongPress(token.id) }
+                            )
+                            .padding(end = 3.dp)
+                            .testTag("lcd_token_category_emoji_${token.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Text(
                             text = categoryEmoji,
                             fontSize = 13.5.sp,
                             lineHeight = 16.sp
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
                     }
-                    Text(
-                        text = token.label,
-                        fontFamily = EditorialFontFamily,
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = (-0.15).sp,
-                        color = LabelInkDark,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        lineHeight = 18.sp
-                    )
-                } else {
-                    Text(
-                        text = stringResource(id = R.string.lcd_badge_noted),
-                        fontFamily = EditorialFontFamily,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = LabelInkDark.copy(alpha = 0.82f),
-                        lineHeight = 15.sp
-                    )
                 }
-                if (hasDetail) {
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(DetailDotShape)
-                            .background(TerracottaAccent)
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(5.dp))
+                        .semantics {
+                            onClick {
+                                currentOnSingleTap(token.id)
+                                true
+                            }
+                            onLongClick {
+                                currentOnLongPress(token.id)
+                                true
+                            }
+                        }
+                        .tapOrTimedLongPress(
+                            key = token.id,
+                            scope = gestureScope,
+                            onTap = { currentOnSingleTap(token.id) },
+                            onLongPress = { currentOnLongPress(token.id) }
+                        )
+                ) {
+                    if (hasLabel) {
+                        Text(
+                            text = token.label,
+                            fontFamily = EditorialFontFamily,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = (-0.15).sp,
+                            color = LabelInkDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            lineHeight = 18.sp
+                        )
+                    } else {
+                        Text(
+                            text = stringResource(id = R.string.lcd_badge_noted),
+                            fontFamily = EditorialFontFamily,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = LabelInkDark.copy(alpha = 0.82f),
+                            lineHeight = 15.sp
+                        )
+                    }
+                    if (hasDetail) {
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(DetailDotShape)
+                                .background(TerracottaAccent)
+                        )
+                    }
                 }
             }
         }
@@ -1782,12 +1817,14 @@ private fun LedgerTapeColumn(
     highlightedId: Long?,
     onMoveCursor: (ExprCursor) -> Unit,
     onSingleTap: (Long) -> Unit,
-    onLongPress: (Long) -> Unit
+    onLongPress: (Long) -> Unit,
+    onOpenCategoryPicker: (noteLabel: String, currentCategoryId: String, tokenId: Long?) -> Unit
 ) {
     val gestureScope = rememberCoroutineScope()
     val currentOnSingleTap by rememberUpdatedState(onSingleTap)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnMoveCursor by rememberUpdatedState(onMoveCursor)
+    val currentOnOpenCategoryPicker by rememberUpdatedState(onOpenCategoryPicker)
 
     // Group leading operator with its following number for clean ledger lines
     val rows = remember(tokens) {
@@ -1842,6 +1879,8 @@ private fun LedgerTapeColumn(
                     var numLayout by remember(token.id, formatted) { mutableStateOf<TextLayoutResult?>(null) }
                     val currentRaw by rememberUpdatedState(token.rawValue)
                     val currentFormatted by rememberUpdatedState(formatted)
+                    val currentLabel by rememberUpdatedState(token.label)
+                    val currentCategoryId by rememberUpdatedState(token.categoryId)
                     val rowVeil = if (isSelected) ChipSelectedVeilBrush else LedgerDefaultVeilBrush
 
                     Row(
@@ -1866,28 +1905,18 @@ private fun LedgerTapeColumn(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .weight(1f)
-                                .semantics {
-                                    onClick {
-                                        currentOnSingleTap(token.id)
-                                        true
-                                    }
-                                    onLongClick {
-                                        currentOnLongPress(token.id)
-                                        true
-                                    }
-                                }
-                                .tapOrTimedLongPress(
-                                    key = token.id,
-                                    scope = gestureScope,
-                                    onTap = { currentOnSingleTap(token.id) },
-                                    onLongPress = { currentOnLongPress(token.id) }
-                                )
+                            modifier = Modifier.weight(1f)
                         ) {
                             val singlePrefixOp = MathOp.fromSymbol(prefix.trim())
                             Box(
-                                modifier = Modifier.width(24.dp),
+                                modifier = Modifier
+                                    .width(24.dp)
+                                    .tapOrTimedLongPress(
+                                        key = Pair(token.id, "prefix"),
+                                        scope = gestureScope,
+                                        onTap = { currentOnSingleTap(token.id) },
+                                        onLongPress = { currentOnLongPress(token.id) }
+                                    ),
                                 contentAlignment = Alignment.CenterStart
                             ) {
                                 if (singlePrefixOp != null) {
@@ -1909,26 +1938,100 @@ private fun LedgerTapeColumn(
                                     )
                                 }
                             }
-                            Column {
-                                val ledgerDisplayLabel = if (token.label.isNotBlank()) {
-                                    if (token.categoryId.isNotEmpty()) {
-                                        "${CategoryCatalog.byId(token.categoryId).emoji} ${token.label}"
-                                    } else {
-                                        token.label
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (token.label.isNotBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (token.categoryId.isNotEmpty()) {
+                                            val emoji = CategoryCatalog.byId(token.categoryId).emoji
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(4.dp))
+                                                    .semantics {
+                                                        onClick {
+                                                            currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
+                                                            true
+                                                        }
+                                                        onLongClick {
+                                                            currentOnLongPress(token.id)
+                                                            true
+                                                        }
+                                                    }
+                                                    .tapOrTimedLongPress(
+                                                        key = Pair(token.id, token.categoryId),
+                                                        scope = gestureScope,
+                                                        onTap = {
+                                                            currentOnOpenCategoryPicker(currentLabel, currentCategoryId, token.id)
+                                                        },
+                                                        onLongPress = { currentOnLongPress(token.id) }
+                                                    )
+                                                    .padding(end = 4.dp)
+                                                    .testTag("lcd_ledger_category_emoji_${token.id}")
+                                            ) {
+                                                Text(
+                                                    text = emoji,
+                                                    fontSize = 15.sp
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = token.label,
+                                            fontFamily = EditorialFontFamily,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            letterSpacing = (-0.15).sp,
+                                            color = LabelInkDark,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .semantics {
+                                                    onClick {
+                                                        currentOnSingleTap(token.id)
+                                                        true
+                                                    }
+                                                    onLongClick {
+                                                        currentOnLongPress(token.id)
+                                                        true
+                                                    }
+                                                }
+                                                .tapOrTimedLongPress(
+                                                    key = token.id,
+                                                    scope = gestureScope,
+                                                    onTap = { currentOnSingleTap(token.id) },
+                                                    onLongPress = { currentOnLongPress(token.id) }
+                                                )
+                                        )
                                     }
                                 } else {
-                                    stringResource(id = R.string.lcd_item_hold_hint, idx + 1)
+                                    Text(
+                                        text = stringResource(id = R.string.lcd_item_hold_hint, idx + 1),
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        letterSpacing = 0.sp,
+                                        color = GraphiteMuted.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .semantics {
+                                                onClick {
+                                                    currentOnSingleTap(token.id)
+                                                    true
+                                                }
+                                                onLongClick {
+                                                    currentOnLongPress(token.id)
+                                                    true
+                                                }
+                                            }
+                                            .tapOrTimedLongPress(
+                                                key = token.id,
+                                                scope = gestureScope,
+                                                onTap = { currentOnSingleTap(token.id) },
+                                                onLongPress = { currentOnLongPress(token.id) }
+                                            )
+                                    )
                                 }
-                                Text(
-                                    text = ledgerDisplayLabel,
-                                    fontFamily = if (token.label.isNotBlank()) EditorialFontFamily else PlusJakartaFontFamily,
-                                    fontSize = if (token.label.isNotBlank()) 17.sp else 11.sp,
-                                    fontWeight = if (token.label.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal,
-                                    letterSpacing = if (token.label.isNotBlank()) (-0.15).sp else 0.sp,
-                                    color = if (token.label.isNotBlank()) LabelInkDark else GraphiteMuted.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                                 if (token.detailNote.isNotBlank()) {
                                     Text(
                                         text = token.detailNote,
@@ -1936,7 +2039,15 @@ private fun LedgerTapeColumn(
                                         fontSize = 11.sp,
                                         color = GraphiteMuted,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .tapOrTimedLongPress(
+                                                key = Pair(token.id, "detail"),
+                                                scope = gestureScope,
+                                                onTap = { currentOnSingleTap(token.id) },
+                                                onLongPress = { currentOnLongPress(token.id) }
+                                            )
                                     )
                                 }
                             }

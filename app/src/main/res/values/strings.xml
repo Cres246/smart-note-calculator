@@ -25,6 +25,7 @@
     <string name="cd_restore_note">Restore note to history</string>
     <string name="cd_search_labels">Search labels</string>
     <string name="cd_search_history">Search history</string>
+    <string name="cd_search_deleted">Search deleted notes</string>
     <string name="cd_save_note">Save note</string>
     <string name="cd_create_group">Create group</string>
     <string name="cd_assign_group">Add to group</string>
@@ -203,6 +204,6 @@
     <string name="status_imported_only">%1$d records restored from backup</string>
     <string name="status_invalid_format">Invalid format</string>
     <string name="status_transferred_to_calc">Transferred to calculator</string>
-    <string name="status_export_saved">History text file saved (Documents/NotluHesap_Gecmis.txt also updated)</string>
+    <string name="status_export_saved">History text file saved (Documents/NoteCalculator_History.txt also updated)</string>
     <string name="status_export_failed">Backup could not be saved: %1$s</string>
 </resources>

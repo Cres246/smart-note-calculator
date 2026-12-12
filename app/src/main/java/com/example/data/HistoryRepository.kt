@@ -40,13 +40,28 @@ class HistoryRepository(
 
     val allHistory: Flow<List<HistoryEntity>> = historyDao.getAllHistory()
     val activeHistory: Flow<List<HistoryEntity>> = historyDao.getActiveHistory()
+    val activeHistoryCount: Flow<Int> = historyDao.getActiveHistoryCount()
+    val activeHistoryYears: Flow<List<Int>> = historyDao.getActiveHistoryYears()
     val deletedHistory: Flow<List<HistoryEntity>> = historyDao.getDeletedHistory()
     val deletedHistoryCount: Flow<Int> = historyDao.getDeletedHistoryCount()
+    val deletedHistoryYears: Flow<List<Int>> = historyDao.getDeletedHistoryYears()
     val allLabels: Flow<List<LabelArchiveEntity>> = labelArchiveDao.getAllLabels()
     val activeGroups: Flow<List<HistoryGroupEntity>> = historyGroupDao.getActiveGroups()
     val activeGroupItems: Flow<List<HistoryGroupItemEntity>> = historyGroupDao.getActiveGroupItems()
     val activeCategoryOverrides: Flow<List<UserCategoryOverrideEntity>> =
         userCategoryOverrideDao.getActiveOverrides()
+
+    fun activeHistoryWindow(limit: Int): Flow<List<HistoryEntity>> =
+        historyDao.getActiveHistoryWindow(limit.coerceAtLeast(1))
+
+    fun activeHistoryByCreatedRange(startMillis: Long, endMillisExclusive: Long): Flow<List<HistoryEntity>> =
+        historyDao.getActiveHistoryByCreatedRange(startMillis, endMillisExclusive)
+
+    fun deletedHistoryWindow(limit: Int): Flow<List<HistoryEntity>> =
+        historyDao.getDeletedHistoryWindow(limit.coerceAtLeast(1))
+
+    fun deletedHistoryByDateRange(startMillis: Long, endMillisExclusive: Long): Flow<List<HistoryEntity>> =
+        historyDao.getDeletedHistoryByDateRange(startMillis, endMillisExclusive)
 
     suspend fun getActiveCategoryOverridesSnapshot(): List<UserCategoryOverrideEntity> =
         userCategoryOverrideDao.getActiveOverridesSnapshot()

@@ -28,15 +28,16 @@ data class LatestLedgerFile(
 )
 
 /**
- * Continuously synchronizes the entire readable ledger to a SINGLE text file
- * (`Documents/NotluHesap_Gecmis.txt`) AND automatically discovers/reads the most recent
- * ledger `.txt` file in `Documents/` with ZERO storage permissions.
+ * Continuously synchronizes the entire readable ledger to a SINGLE localized text file
+ * (`Documents/NotluHesap_Gecmis.txt` in Turkish, `Documents/NoteCalculator_History.txt` in English)
+ * AND automatically discovers/reads the most recent ledger `.txt` file in either language from
+ * `Documents/` or `Downloads/` with ZERO storage permissions.
  *
  * - On Android 10+ (API 29+): Uses Scoped Storage `MediaStore.Files` owned by the app
  *   (`RELATIVE_PATH = Documents`) and overwrites the exact same URI in place (`"wt"`),
- *   never requiring `READ_EXTERNAL_STORAGE` / `WRITE_EXTERNAL_STORAGE` and never creating duplicates.
+ *   renaming seamlessly if the user switches app language between Turkish and English.
  * - On Android 7–9 (API 24–28): Falls back to zero-permission app-scoped external Documents
- *   directory (`getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)/NotluHesap_Gecmis.txt`).
+ *   directory (`getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)/<localized filename>`).
  */
 class DocumentsSyncManager(context: Context) {
 
@@ -57,36 +58,48 @@ class DocumentsSyncManager(context: Context) {
     }
 
     /**
-     * Checks whether a live, non-trashed, non-empty `NotluHesap_Gecmis*.txt` file currently exists
-     * in the designated `Documents/` folder. Used on app launch & resume to detect when the user
-     * deleted the external file so the app can immediately recreate it from in-app Room data.
+     * Checks whether a live, non-trashed, non-empty ledger `.txt` file matching the active language
+     * (`NotluHesap_Gecmis*.txt` in Turkish or `NoteCalculator_History*.txt` in English) currently
+     * exists in `Documents/`. Used on app launch & resume to detect deletion or language changes
+     * so the app can immediately recreate/rename the external file from in-app Room data.
      */
-    suspend fun hasLiveDocumentsLedgerFile(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun hasLiveDocumentsLedgerFile(
+        isTurkish: Boolean = com.example.util.AppLocale.isTurkish(appContext)
+    ): Boolean = withContext(Dispatchers.IO) {
+        val targetFileName = syncFileName(isTurkish)
+        val targetPrefix = syncFilePrefix(isTurkish)
         writeMutex.withLock {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val savedUriString = prefs.getString(KEY_SYNC_URI, null)
                     if (!savedUriString.isNullOrBlank()) {
                         val savedUri = runCatching { Uri.parse(savedUriString) }.getOrNull()
-                        if (savedUri != null && isUriAliveInDocuments(savedUri, requireNonEmpty = true)) {
+                        val liveName = savedUri?.let { queryAliveDisplayNameInDocuments(it, requireNonEmpty = true) }
+                        if (liveName != null && isPrimaryOrIndexedSyncFileNameFor(liveName, targetFileName, targetPrefix)) {
                             return@runCatching true
-                        } else {
-                            prefs.edit().remove(KEY_SYNC_URI).apply()
                         }
                     }
-                    val existingUri = findExistingOwnedMediaStoreUri(requireNonEmpty = true)
+                    val existingUri = findExistingOwnedMediaStoreUri(
+                        targetFileName = targetFileName,
+                        targetPrefix = targetPrefix,
+                        requireNonEmpty = true
+                    )
                     if (existingUri != null) {
                         prefs.edit().putString(KEY_SYNC_URI, existingUri.toString()).apply()
                         return@runCatching true
                     }
                     // Also check readable public Documents directly when OEM exposes it
+                    val knownForLang = knownSyncFileNamesFor(targetFileName, targetPrefix)
                     val hasPublicFile = runCatching {
                         @Suppress("DEPRECATION")
                         val publicDocsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
                         publicDocsDir != null && publicDocsDir.isDirectory && (
                             (publicDocsDir.canRead() &&
-                                publicDocsDir.listFiles()?.any { it.isFile && it.length() > 0L && isLedgerFileName(it.name) } == true) ||
-                                KNOWN_SYNC_FILE_NAMES.any { name ->
+                                publicDocsDir.listFiles()?.any {
+                                    it.isFile && it.length() > 0L &&
+                                        isLedgerFileNameFor(it.name, targetFileName, targetPrefix)
+                                } == true) ||
+                                knownForLang.any { name ->
                                     val f = File(publicDocsDir, name)
                                     f.isFile && f.canRead() && f.length() > 0L
                                 }
@@ -95,7 +108,7 @@ class DocumentsSyncManager(context: Context) {
                     hasPublicFile
                 } else {
                     val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: appContext.filesDir
-                    val file = File(dir, SYNC_FILE_NAME)
+                    val file = File(dir, targetFileName)
                     file.isFile && file.length() > 0L
                 }
             }.getOrDefault(false)
@@ -103,17 +116,20 @@ class DocumentsSyncManager(context: Context) {
     }
 
     /**
-     * Automatically locates and reads the most recently modified `NotluHesap_Gecmis*.txt` file
-     * inside the designated `Documents/` location (MediaStore on API 29+, app-scoped Documents,
-     * and public Documents when readable) without requesting any storage permissions.
+     * Automatically locates and reads the most recently modified ledger `.txt` file in either
+     * Turkish (`NotluHesap_Gecmis*.txt`) or English (`NoteCalculator_History*.txt`) inside
+     * `Documents/` or `Downloads/` without requesting any storage permissions.
      */
     suspend fun readLatestLedgerText(): LatestLedgerFile? = withContext(Dispatchers.IO) {
         writeMutex.withLock {
             runCatching {
                 val candidates = mutableListOf<FileCandidate>()
+                val defaultIsTr = com.example.util.AppLocale.isTurkish(appContext)
+                val defaultName = syncFileName(defaultIsTr)
+                val defaultLabel = publicLocationLabel(defaultIsTr)
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    collectMediaStoreFileCandidatesQ(candidates)
+                    collectMediaStoreFileCandidatesQ(candidates, defaultName, defaultLabel)
                 }
 
                 // Persisted SAF document URI (when user previously picked a backup via SAF)
@@ -124,9 +140,9 @@ class DocumentsSyncManager(context: Context) {
                         val modMillis = queryUriModifiedMillis(safUri)
                         candidates.add(
                             FileCandidate(
-                                displayName = SYNC_FILE_NAME,
+                                displayName = defaultName,
                                 lastModifiedMillis = modMillis,
-                                locationLabel = PUBLIC_LOCATION_LABEL,
+                                locationLabel = defaultLabel,
                                 mediaStoreUri = null,
                                 read = { readTextFromUri(safUri) }
                             )
@@ -143,7 +159,7 @@ class DocumentsSyncManager(context: Context) {
                 // Legacy filesDir fallback
                 collectDirectoryCandidates(appContext.filesDir, candidates)
 
-                // Public Documents & Downloads direct-path fallback (probes known filenames even if OEM blocks listFiles())
+                // Public Documents & Downloads direct-path fallback (probes known TR & EN filenames even if OEM blocks listFiles())
                 runCatching {
                     @Suppress("DEPRECATION")
                     val publicDocsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
@@ -164,7 +180,7 @@ class DocumentsSyncManager(context: Context) {
                 for (cand in ordered) {
                     val text = runCatching { cand.read() }.getOrNull()
                     if (!text.isNullOrBlank() && hasImportableContent(text)) {
-                        // Cache discovered primary MediaStore URI so post-Clear-Data sync reuses it in place
+                        // Cache discovered primary MediaStore URI so post-Clear-Data sync reuses/renames it in place
                         if (cand.mediaStoreUri != null &&
                             cand.locationLabel.startsWith("Documents/", ignoreCase = true) &&
                             isPrimaryOrIndexedSyncFileName(cand.displayName)
@@ -187,20 +203,23 @@ class DocumentsSyncManager(context: Context) {
         }
     }
 
-    suspend fun syncLedgerText(textContent: String): DocumentSyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncLedgerText(
+        textContent: String,
+        isTurkish: Boolean = com.example.util.AppLocale.isTurkish(appContext)
+    ): DocumentSyncResult = withContext(Dispatchers.IO) {
         writeMutex.withLock {
             runCatching {
                 val res = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    syncViaMediaStoreQ(textContent)
+                    syncViaMediaStoreQ(textContent, isTurkish)
                 } else {
-                    syncViaAppScopedDocumentsLegacy(textContent)
+                    syncViaAppScopedDocumentsLegacy(textContent, isTurkish)
                 }
                 if (res is DocumentSyncResult.Success) {
                     prefs.edit().putLong(KEY_LAST_SYNCED_HASH, computeContentHash(textContent)).apply()
                 }
                 res
             }.getOrElse { err ->
-                val fallback = if (com.example.util.AppLocale.isTurkish(appContext)) {
+                val fallback = if (isTurkish) {
                     "Senkronizasyon hatası"
                 } else {
                     "Sync error"
@@ -262,7 +281,11 @@ class DocumentsSyncManager(context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun collectMediaStoreFileCandidatesQ(out: MutableList<FileCandidate>) {
+    private fun collectMediaStoreFileCandidatesQ(
+        out: MutableList<FileCandidate>,
+        defaultName: String,
+        defaultLabel: String
+    ) {
         val resolver = appContext.contentResolver
         val filesCollection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
@@ -276,14 +299,20 @@ class DocumentsSyncManager(context: Context) {
         } else {
             ""
         }
-        val selection = "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?) AND " +
+        val nameMatchClause = "(" +
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ? OR " +
+            "${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?" +
+            ")"
+        val selection = "$nameMatchClause AND " +
             "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
             "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR " +
             "${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?)" +
             notTrashedClause
         val selectionArgs = arrayOf(
-            SYNC_FILE_NAME,
-            "$SYNC_FILE_PREFIX%.txt",
+            SYNC_FILE_NAME_TR,
+            "$SYNC_FILE_PREFIX_TR%.txt",
+            SYNC_FILE_NAME_EN,
+            "$SYNC_FILE_PREFIX_EN%.txt",
             "${Environment.DIRECTORY_DOCUMENTS}/",
             Environment.DIRECTORY_DOCUMENTS,
             "${Environment.DIRECTORY_DOCUMENTS}/%",
@@ -302,7 +331,7 @@ class DocumentsSyncManager(context: Context) {
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
-                    val name = cursor.getString(1) ?: SYNC_FILE_NAME
+                    val name = cursor.getString(1) ?: defaultName
                     val modSec = cursor.getLong(2)
                     val relPath = cursor.getString(3).orEmpty().trimEnd('/')
                     val folderLabel = if (relPath.isNotBlank()) relPath else Environment.DIRECTORY_DOCUMENTS
@@ -330,13 +359,18 @@ class DocumentsSyncManager(context: Context) {
                     MediaStore.MediaColumns.DISPLAY_NAME,
                     MediaStore.MediaColumns.DATE_MODIFIED
                 ),
-                "(${MediaStore.MediaColumns.DISPLAY_NAME} = ? OR ${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?)$notTrashedClause",
-                arrayOf(SYNC_FILE_NAME, "$SYNC_FILE_PREFIX%.txt"),
+                "$nameMatchClause$notTrashedClause",
+                arrayOf(
+                    SYNC_FILE_NAME_TR,
+                    "$SYNC_FILE_PREFIX_TR%.txt",
+                    SYNC_FILE_NAME_EN,
+                    "$SYNC_FILE_PREFIX_EN%.txt"
+                ),
                 "${MediaStore.MediaColumns.DATE_MODIFIED} DESC, ${MediaStore.MediaColumns._ID} DESC"
             )?.use { cursor ->
                 while (cursor.moveToNext()) {
                     val id = cursor.getLong(0)
-                    val name = cursor.getString(1) ?: SYNC_FILE_NAME
+                    val name = cursor.getString(1) ?: defaultName
                     val modSec = cursor.getLong(2)
                     val uri = ContentUris.withAppendedId(downloadsCollection, id)
                     if (seenUris.add(uri.toString())) {
@@ -357,13 +391,14 @@ class DocumentsSyncManager(context: Context) {
         val savedUriString = prefs.getString(KEY_SYNC_URI, null)
         if (!savedUriString.isNullOrBlank() && savedUriString !in seenUris) {
             val savedUri = runCatching { Uri.parse(savedUriString) }.getOrNull()
-            if (savedUri != null && isUriAliveInDocuments(savedUri, requireNonEmpty = true)) {
+            val liveName = savedUri?.let { queryAliveDisplayNameInDocuments(it, requireNonEmpty = true) }
+            if (savedUri != null && liveName != null) {
                 val modMillis = queryUriModifiedMillis(savedUri)
                 out.add(
                     FileCandidate(
-                        displayName = SYNC_FILE_NAME,
+                        displayName = liveName,
                         lastModifiedMillis = modMillis,
-                        locationLabel = PUBLIC_LOCATION_LABEL,
+                        locationLabel = "Documents/$liveName",
                         mediaStoreUri = savedUri,
                         read = { readTextFromUri(savedUri) }
                     )
@@ -375,7 +410,7 @@ class DocumentsSyncManager(context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun isUriAliveInDocuments(uri: Uri, requireNonEmpty: Boolean): Boolean {
+    private fun queryAliveDisplayNameInDocuments(uri: Uri, requireNonEmpty: Boolean): String? {
         return runCatching {
             val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 arrayOf(
@@ -392,7 +427,7 @@ class DocumentsSyncManager(context: Context) {
                 )
             }
             appContext.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
-                if (!cursor.moveToFirst()) return@use false
+                if (!cursor.moveToFirst()) return@use null
                 val name = cursor.getString(0).orEmpty()
                 val relPath = cursor.getString(1).orEmpty()
                 val size = cursor.getLong(2)
@@ -401,17 +436,17 @@ class DocumentsSyncManager(context: Context) {
                 } else {
                     false
                 }
-                if (isTrashed) return@use false
-                if (!isLedgerFileName(name)) return@use false
-                if (!relPath.startsWith(Environment.DIRECTORY_DOCUMENTS, ignoreCase = true)) return@use false
+                if (isTrashed) return@use null
+                if (!isLedgerFileName(name)) return@use null
+                if (!relPath.startsWith(Environment.DIRECTORY_DOCUMENTS, ignoreCase = true)) return@use null
                 if (requireNonEmpty && size <= 0L) {
                     // Fallback check in case SIZE metadata lagged behind flush
                     val hasBytes = appContext.contentResolver.openInputStream(uri)?.use { it.read() != -1 } ?: false
-                    if (!hasBytes) return@use false
+                    if (!hasBytes) return@use null
                 }
-                true
-            } ?: false
-        }.getOrDefault(false)
+                name
+            }
+        }.getOrNull()
     }
 
     private fun queryUriModifiedMillis(uri: Uri): Long {
@@ -436,16 +471,6 @@ class DocumentsSyncManager(context: Context) {
         }.getOrNull()
     }
 
-    private fun isLedgerFileName(name: String): Boolean {
-        return name.equals(SYNC_FILE_NAME, ignoreCase = true) ||
-            (name.startsWith(SYNC_FILE_PREFIX, ignoreCase = true) && name.endsWith(".txt", ignoreCase = true))
-    }
-
-    private fun isPrimaryOrIndexedSyncFileName(name: String): Boolean {
-        return name.equals(SYNC_FILE_NAME, ignoreCase = true) ||
-            (name.startsWith("$SYNC_FILE_PREFIX (", ignoreCase = true) && name.endsWith(").txt", ignoreCase = true))
-    }
-
     private fun hasImportableContent(rawText: String): Boolean {
         return runCatching {
             if (HistoryTextCodec.isJsonBackup(rawText)) {
@@ -461,38 +486,71 @@ class DocumentsSyncManager(context: Context) {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun syncViaMediaStoreQ(textContent: String): DocumentSyncResult {
+    private fun syncViaMediaStoreQ(textContent: String, isTurkish: Boolean): DocumentSyncResult {
         val resolver = appContext.contentResolver
         val bytes = textContent.toByteArray(Charsets.UTF_8)
+        val targetFileName = syncFileName(isTurkish)
+        val targetPrefix = syncFilePrefix(isTurkish)
+        val targetLabel = publicLocationLabel(isTurkish)
 
-        // 1. Try overwriting our previously persisted single MediaStore URI in place ONLY if it is still live in Documents/
+        // 1. Reuse our persisted single MediaStore URI if still alive in Documents/.
+        //    If the user switched language (e.g. TR -> EN), rename the owned MediaStore file in place
+        //    to the target language's filename so there are no orphaned duplicates left behind.
         val savedUriString = prefs.getString(KEY_SYNC_URI, null)
         if (!savedUriString.isNullOrBlank()) {
             val savedUri = runCatching { Uri.parse(savedUriString) }.getOrNull()
-            if (savedUri != null && isUriAliveInDocuments(savedUri, requireNonEmpty = false) && tryWriteToUri(savedUri, bytes)) {
-                return DocumentSyncResult.Success(PUBLIC_LOCATION_LABEL, System.currentTimeMillis())
-            } else {
-                prefs.edit().remove(KEY_SYNC_URI).apply()
+            val liveName = savedUri?.let { queryAliveDisplayNameInDocuments(it, requireNonEmpty = false) }
+            if (savedUri != null && liveName != null) {
+                val matchesTargetLang = isPrimaryOrIndexedSyncFileNameFor(liveName, targetFileName, targetPrefix)
+                if (matchesTargetLang) {
+                    if (tryWriteToUri(savedUri, bytes)) {
+                        return DocumentSyncResult.Success(targetLabel, System.currentTimeMillis())
+                    }
+                } else {
+                    val alreadyTargetUri = findExistingOwnedMediaStoreUri(
+                        targetFileName = targetFileName,
+                        targetPrefix = targetPrefix,
+                        requireNonEmpty = false
+                    )
+                    if (alreadyTargetUri != null && tryWriteToUri(alreadyTargetUri, bytes)) {
+                        prefs.edit().putString(KEY_SYNC_URI, alreadyTargetUri.toString()).apply()
+                        return DocumentSyncResult.Success(targetLabel, System.currentTimeMillis())
+                    }
+                    val renamed = runCatching {
+                        val renameValues = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, targetFileName)
+                        }
+                        resolver.update(savedUri, renameValues, null, null) > 0
+                    }.getOrDefault(false)
+                    if (renamed && tryWriteToUri(savedUri, bytes)) {
+                        return DocumentSyncResult.Success(targetLabel, System.currentTimeMillis())
+                    }
+                }
             }
+            prefs.edit().remove(KEY_SYNC_URI).apply()
         }
 
-        // 2. Locate an existing live app-owned `Documents/NotluHesap_Gecmis.txt` row if present
-        val existingUri = findExistingOwnedMediaStoreUri(requireNonEmpty = false)
+        // 2. Locate an existing live app-owned file for the target language in Documents/
+        val existingUri = findExistingOwnedMediaStoreUri(
+            targetFileName = targetFileName,
+            targetPrefix = targetPrefix,
+            requireNonEmpty = false
+        )
         if (existingUri != null && tryWriteToUri(existingUri, bytes)) {
             prefs.edit().putString(KEY_SYNC_URI, existingUri.toString()).apply()
-            return DocumentSyncResult.Success(PUBLIC_LOCATION_LABEL, System.currentTimeMillis())
+            return DocumentSyncResult.Success(targetLabel, System.currentTimeMillis())
         }
 
         // 3. Create a brand-new single file directly inside Documents/ (zero permissions required!)
         val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, SYNC_FILE_NAME)
+            put(MediaStore.MediaColumns.DISPLAY_NAME, targetFileName)
             put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val insertedUri = resolver.insert(collection, values)
-            ?: return syncViaAppScopedDocumentsLegacy(textContent)
+            ?: return syncViaAppScopedDocumentsLegacy(textContent, isTurkish)
 
         val wrote = tryWriteToUri(insertedUri, bytes)
         val publishValues = ContentValues().apply {
@@ -502,14 +560,18 @@ class DocumentsSyncManager(context: Context) {
 
         return if (wrote) {
             prefs.edit().putString(KEY_SYNC_URI, insertedUri.toString()).apply()
-            DocumentSyncResult.Success(PUBLIC_LOCATION_LABEL, System.currentTimeMillis())
+            DocumentSyncResult.Success(targetLabel, System.currentTimeMillis())
         } else {
-            syncViaAppScopedDocumentsLegacy(textContent)
+            syncViaAppScopedDocumentsLegacy(textContent, isTurkish)
         }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun findExistingOwnedMediaStoreUri(requireNonEmpty: Boolean): Uri? {
+    private fun findExistingOwnedMediaStoreUri(
+        targetFileName: String,
+        targetPrefix: String,
+        requireNonEmpty: Boolean
+    ): Uri? {
         val resolver = appContext.contentResolver
         val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
@@ -526,8 +588,8 @@ class DocumentsSyncManager(context: Context) {
             "(${MediaStore.MediaColumns.RELATIVE_PATH} = ? OR ${MediaStore.MediaColumns.RELATIVE_PATH} = ?)" +
             notTrashedClause
         val selectionArgs = arrayOf(
-            SYNC_FILE_NAME,
-            "$SYNC_FILE_PREFIX (%.txt",
+            targetFileName,
+            "$targetPrefix (%.txt",
             "${Environment.DIRECTORY_DOCUMENTS}/",
             Environment.DIRECTORY_DOCUMENTS
         )
@@ -548,7 +610,7 @@ class DocumentsSyncManager(context: Context) {
                     val hasContent = !requireNonEmpty || size > 0L ||
                         (appContext.contentResolver.openInputStream(uri)?.use { it.read() != -1 } == true)
                     if (hasContent) {
-                        if (name.equals(SYNC_FILE_NAME, ignoreCase = true)) {
+                        if (name.equals(targetFileName, ignoreCase = true)) {
                             return@use uri
                         }
                         if (fallbackUri == null) {
@@ -574,31 +636,85 @@ class DocumentsSyncManager(context: Context) {
         }.getOrDefault(false)
     }
 
-    private fun syncViaAppScopedDocumentsLegacy(textContent: String): DocumentSyncResult {
+    private fun syncViaAppScopedDocumentsLegacy(textContent: String, isTurkish: Boolean): DocumentSyncResult {
         val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS) ?: appContext.filesDir
         if (!dir.exists()) dir.mkdirs()
-        val file = File(dir, SYNC_FILE_NAME)
+        val targetFileName = syncFileName(isTurkish)
+        val file = File(dir, targetFileName)
         file.writeText(textContent, Charsets.UTF_8)
-        return DocumentSyncResult.Success("Documents/$SYNC_FILE_NAME", System.currentTimeMillis())
+        // Clean up the other language's legacy sync file only after the new localized file is written safely
+        val otherFileName = syncFileName(!isTurkish)
+        if (otherFileName != targetFileName) {
+            runCatching {
+                val oldFile = File(dir, otherFileName)
+                if (oldFile.isFile) oldFile.delete()
+            }
+        }
+        return DocumentSyncResult.Success(publicLocationLabel(isTurkish), System.currentTimeMillis())
     }
 
     companion object {
-        const val SYNC_FILE_PREFIX = "NotluHesap_Gecmis"
-        const val SYNC_FILE_NAME = "${SYNC_FILE_PREFIX}.txt"
-        const val PUBLIC_LOCATION_LABEL = "Documents/$SYNC_FILE_NAME"
+        const val SYNC_FILE_PREFIX_TR = "NotluHesap_Gecmis"
+        const val SYNC_FILE_NAME_TR = "${SYNC_FILE_PREFIX_TR}.txt"
+        const val PUBLIC_LOCATION_LABEL_TR = "Documents/$SYNC_FILE_NAME_TR"
+
+        const val SYNC_FILE_PREFIX_EN = "NoteCalculator_History"
+        const val SYNC_FILE_NAME_EN = "${SYNC_FILE_PREFIX_EN}.txt"
+        const val PUBLIC_LOCATION_LABEL_EN = "Documents/$SYNC_FILE_NAME_EN"
+
+        // Backward-compatible aliases
+        const val SYNC_FILE_PREFIX = SYNC_FILE_PREFIX_TR
+        const val SYNC_FILE_NAME = SYNC_FILE_NAME_TR
+        const val PUBLIC_LOCATION_LABEL = PUBLIC_LOCATION_LABEL_TR
+
         private const val PREFS_NAME = "notlu_hesap_doc_sync"
         private const val KEY_SYNC_URI = "documents_sync_uri"
         private const val KEY_SAF_BACKUP_URI = "saf_backup_uri"
         private const val KEY_LAST_SYNCED_HASH = "last_synced_content_hash"
         private const val KEY_LAST_IMPORTED_HASH = "last_imported_content_hash"
-        private val KNOWN_SYNC_FILE_NAMES = listOf(
-            SYNC_FILE_NAME,
-            "$SYNC_FILE_PREFIX (1).txt",
-            "$SYNC_FILE_PREFIX (2).txt",
-            "$SYNC_FILE_PREFIX (3).txt",
-            "$SYNC_FILE_PREFIX (4).txt",
-            "$SYNC_FILE_PREFIX (5).txt"
+
+        fun syncFilePrefix(isTurkish: Boolean): String =
+            if (isTurkish) SYNC_FILE_PREFIX_TR else SYNC_FILE_PREFIX_EN
+
+        fun syncFileName(isTurkish: Boolean): String =
+            if (isTurkish) SYNC_FILE_NAME_TR else SYNC_FILE_NAME_EN
+
+        fun publicLocationLabel(isTurkish: Boolean): String =
+            if (isTurkish) PUBLIC_LOCATION_LABEL_TR else PUBLIC_LOCATION_LABEL_EN
+
+        fun exportFileName(stamp: String, isTurkish: Boolean): String =
+            "${syncFilePrefix(isTurkish)}_$stamp.txt"
+
+        private fun knownSyncFileNamesFor(fileName: String, prefix: String): List<String> = listOf(
+            fileName,
+            "$prefix (1).txt",
+            "$prefix (2).txt",
+            "$prefix (3).txt",
+            "$prefix (4).txt",
+            "$prefix (5).txt"
         )
+
+        private val KNOWN_SYNC_FILE_NAMES: List<String> =
+            knownSyncFileNamesFor(SYNC_FILE_NAME_TR, SYNC_FILE_PREFIX_TR) +
+                knownSyncFileNamesFor(SYNC_FILE_NAME_EN, SYNC_FILE_PREFIX_EN)
+
+        internal fun isLedgerFileNameFor(name: String, fileName: String, prefix: String): Boolean {
+            return name.equals(fileName, ignoreCase = true) ||
+                (name.startsWith(prefix, ignoreCase = true) && name.endsWith(".txt", ignoreCase = true))
+        }
+
+        internal fun isPrimaryOrIndexedSyncFileNameFor(name: String, fileName: String, prefix: String): Boolean {
+            return name.equals(fileName, ignoreCase = true) ||
+                (name.startsWith("$prefix (", ignoreCase = true) && name.endsWith(").txt", ignoreCase = true))
+        }
+
+        internal fun isLedgerFileName(name: String): Boolean =
+            isLedgerFileNameFor(name, SYNC_FILE_NAME_TR, SYNC_FILE_PREFIX_TR) ||
+                isLedgerFileNameFor(name, SYNC_FILE_NAME_EN, SYNC_FILE_PREFIX_EN)
+
+        internal fun isPrimaryOrIndexedSyncFileName(name: String): Boolean =
+            isPrimaryOrIndexedSyncFileNameFor(name, SYNC_FILE_NAME_TR, SYNC_FILE_PREFIX_TR) ||
+                isPrimaryOrIndexedSyncFileNameFor(name, SYNC_FILE_NAME_EN, SYNC_FILE_PREFIX_EN)
 
         internal fun computeContentHash(text: String): Long {
             // Fast 64-bit FNV-1a content digest (zero allocations, R8-safe)

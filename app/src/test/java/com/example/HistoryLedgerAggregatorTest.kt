@@ -120,4 +120,73 @@ class HistoryLedgerAggregatorTest {
         assertEquals(2, summaries[0].noteCount)
         assertEquals("151", summaries[0].totalCanonicalAmount)
     }
+
+    @Test
+    fun filterDeletedEntriesSupportsTextCategoryAndCreatedOrDeletedDateMatching() {
+        val aggregator = HistoryLedgerAggregator(maxCacheEntries = 64)
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        fun utcMillis(y: Int, m: Int, d: Int): Long = java.util.Calendar.getInstance(utc).apply {
+            clear()
+            set(y, m - 1, d, 12, 0, 0)
+        }.timeInMillis
+
+        val delRent = HistoryEntity(
+            id = 201L,
+            uuid = "del-201",
+            category = HistoryCategory.CALC,
+            title = "Kira",
+            tokensJson = BackupJsonCodec.encodeTokens(
+                listOf(ExprToken.NumberToken(1L, "15000", label = "Kira", detailNote = "Ev sahibi"))
+            ),
+            expressionPreview = "Kira: 15000",
+            canonicalResult = "15000",
+            displayResult = "15\u202F000",
+            createdAtMillis = utcMillis(2026, 4, 1),
+            deletedAtMillis = utcMillis(2026, 6, 15)
+        )
+        val delMilk = HistoryEntity(
+            id = 202L,
+            uuid = "del-202",
+            category = HistoryCategory.CALC,
+            title = "Süt",
+            tokensJson = BackupJsonCodec.encodeTokens(
+                listOf(ExprToken.NumberToken(2L, "120", label = "Süt", detailNote = "Günlük market"))
+            ),
+            expressionPreview = "Süt: 120",
+            canonicalResult = "120",
+            displayResult = "120",
+            createdAtMillis = utcMillis(2026, 5, 20),
+            deletedAtMillis = utcMillis(2026, 5, 21)
+        )
+        val allDeleted = listOf(delRent, delMilk)
+
+        // Text search on detail note & auto-category
+        val byDetail = aggregator.filterDeletedEntries(allDeleted, "Ev sahibi", HistoryDateFilter(), engine, emptyMap(), true, utc)
+        assertEquals(listOf(delRent), byDetail)
+
+        val byCategory = aggregator.filterDeletedEntries(allDeleted, "Market & Manav", HistoryDateFilter(), engine, emptyMap(), true, utc)
+        assertEquals(listOf(delMilk), byCategory)
+
+        // Date search matches creation date (April 1) AND deletion date (June 15)
+        val byCreatedDate = aggregator.filterDeletedEntries(
+            allDeleted, "", HistoryDateFilter(year = 2026, month = 4, day = 1), engine, emptyMap(), true, utc
+        )
+        assertEquals(listOf(delRent), byCreatedDate)
+
+        val byDeletedDate = aggregator.filterDeletedEntries(
+            allDeleted, "", HistoryDateFilter(year = 2026, month = 6, day = 15), engine, emptyMap(), true, utc
+        )
+        assertEquals(listOf(delRent), byDeletedDate)
+
+        // Combined text + date search
+        val combinedNoMatch = aggregator.filterDeletedEntries(
+            allDeleted, "Süt", HistoryDateFilter(year = 2026, month = 6), engine, emptyMap(), true, utc
+        )
+        assertTrue(combinedNoMatch.isEmpty())
+
+        // Zero-card-allocation category matcher
+        assertTrue(aggregator.entryMatchesCategory(delRent, "housing", engine, emptyMap(), true))
+        assertFalse(aggregator.entryMatchesCategory(delRent, "groceries", engine, emptyMap(), true))
+        assertTrue(aggregator.entryMatchesCategory(delMilk, "groceries", engine, emptyMap(), true))
+    }
 }

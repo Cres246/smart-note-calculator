@@ -40,10 +40,54 @@ class HistoryRepositoryTest {
         override fun getAllHistory(): Flow<List<HistoryEntity>> = rows
         override fun getActiveHistory(): Flow<List<HistoryEntity>> =
             rows.map { list -> list.filter { it.deletedAtMillis == null } }
+        override fun getActiveHistoryWindow(limit: Int): Flow<List<HistoryEntity>> =
+            rows.map { list -> list.filter { it.deletedAtMillis == null }.take(limit) }
+        override fun getActiveHistoryByCreatedRange(startMillis: Long, endMillisExclusive: Long): Flow<List<HistoryEntity>> =
+            rows.map { list ->
+                list.filter {
+                    it.deletedAtMillis == null &&
+                        it.createdAtMillis >= startMillis &&
+                        it.createdAtMillis < endMillisExclusive
+                }
+            }
+        override fun getActiveHistoryCount(): Flow<Int> =
+            rows.map { list -> list.count { it.deletedAtMillis == null } }
+        override fun getActiveHistoryYears(): Flow<List<Int>> =
+            rows.map { list ->
+                val cal = java.util.Calendar.getInstance()
+                list.filter { it.deletedAtMillis == null }.map {
+                    cal.timeInMillis = it.createdAtMillis
+                    cal.get(java.util.Calendar.YEAR)
+                }.distinct()
+            }
         override fun getDeletedHistory(): Flow<List<HistoryEntity>> =
             rows.map { list -> list.filter { it.deletedAtMillis != null } }
+        override fun getDeletedHistoryWindow(limit: Int): Flow<List<HistoryEntity>> =
+            rows.map { list -> list.filter { it.deletedAtMillis != null }.take(limit) }
+        override fun getDeletedHistoryByDateRange(startMillis: Long, endMillisExclusive: Long): Flow<List<HistoryEntity>> =
+            rows.map { list ->
+                list.filter {
+                    val del = it.deletedAtMillis ?: return@filter false
+                    (it.createdAtMillis >= startMillis && it.createdAtMillis < endMillisExclusive) ||
+                        (del >= startMillis && del < endMillisExclusive)
+                }
+            }
         override fun getDeletedHistoryCount(): Flow<Int> =
             rows.map { list -> list.count { it.deletedAtMillis != null } }
+        override fun getDeletedHistoryYears(): Flow<List<Int>> =
+            rows.map { list ->
+                val cal = java.util.Calendar.getInstance()
+                list.filter { it.deletedAtMillis != null }.flatMap {
+                    val years = mutableListOf<Int>()
+                    cal.timeInMillis = it.createdAtMillis
+                    years.add(cal.get(java.util.Calendar.YEAR))
+                    it.deletedAtMillis?.let { d ->
+                        cal.timeInMillis = d
+                        years.add(cal.get(java.util.Calendar.YEAR))
+                    }
+                    years
+                }.distinct()
+            }
         override suspend fun hasAnyHistory(): Boolean = rows.value.isNotEmpty()
         override suspend fun getAllHistorySnapshot(): List<HistoryEntity> = rows.value
 

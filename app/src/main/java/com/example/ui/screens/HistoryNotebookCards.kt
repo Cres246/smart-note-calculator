@@ -595,7 +595,6 @@ internal fun LedgerHistoryCard(
     cdAssignGroup: String,
     cdDeleteOrRemove: String,
     onTapEntry: (HistoryEntity) -> Unit,
-    onChangeCategory: (noteLabel: String, currentCategoryId: String) -> Unit = { _, _ -> },
     onAssignGroup: (HistoryEntity) -> Unit,
     onDeleteEntry: (HistoryEntity) -> Unit,
     isRemoveFromGroupMode: Boolean
@@ -640,7 +639,7 @@ internal fun LedgerHistoryCard(
             )
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
-            // Line 1: Category Emoji (tappable to correct & learn) + Stamp + Title + Timestamp + Actions
+            // Line 1: Category Emoji + Stamp + Title + Timestamp + Actions (tapping card loads straight into calculator)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -660,9 +659,6 @@ internal fun LedgerHistoryCard(
                                 .clip(CardSmallTabShape)
                                 .background(stripeAccent.copy(alpha = 0.12f))
                                 .border(0.7.dp, stripeAccent.copy(alpha = 0.45f), CardSmallTabShape)
-                                .clickable {
-                                    onChangeCategory(model.primaryNoteLabel, model.primaryCategoryId)
-                                }
                                 .padding(horizontal = 4.dp, vertical = 0.5.dp)
                                 .testTag("history_entry_emoji_${entry.id}"),
                             contentAlignment = Alignment.Center
@@ -825,17 +821,6 @@ internal fun LedgerHistoryCard(
                                         Box(
                                             modifier = Modifier
                                                 .height(lineDp)
-                                                .then(
-                                                    if (token.label.isNotBlank()) {
-                                                        Modifier
-                                                            .clip(CardSmallTabShape)
-                                                            .clickable {
-                                                                onChangeCategory(token.label, token.categoryId)
-                                                            }
-                                                    } else {
-                                                        Modifier
-                                                    }
-                                                )
                                                 .padding(bottom = 2.dp),
                                             contentAlignment = Alignment.BottomCenter
                                         ) {

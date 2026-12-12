@@ -25,6 +25,7 @@
     <string name="cd_restore_note">Notu geçmişe geri yükle</string>
     <string name="cd_search_labels">İsimlerde ara</string>
     <string name="cd_search_history">Geçmişte ara</string>
+    <string name="cd_search_deleted">Silinen notlarda ara</string>
     <string name="cd_save_note">Notu kaydet</string>
     <string name="cd_create_group">Grup oluştur</string>
     <string name="cd_assign_group">Gruba ekle</string>

@@ -123,4 +123,48 @@ class HistoryDateFilterTest {
         // When month is null, default is 31 days
         assertEquals(31, HistoryDateFilter.maxDaysInMonth(year = 2026, month = null, currentSystemYear = 2026))
     }
+
+    @Test
+    fun contiguousMillisRangeProducesExactHalfOpenBoundsOrNullForNonContiguousFilters() {
+        // Year-only range
+        val yearRange = HistoryDateFilter(year = 2026).toContiguousMillisRange(utc)!!
+        assertEquals(utcMillis(2026, 1, 1, hour = 0) - 30 * 60_000L, yearRange.first)
+        assertEquals(utcMillis(2027, 1, 1, hour = 0) - 30 * 60_000L, yearRange.second)
+
+        // Year + Month range (leap February 2028 -> 29 days)
+        val febLeapRange = HistoryDateFilter(year = 2028, month = 2).toContiguousMillisRange(utc)!!
+        assertEquals(29L * 24L * 60L * 60L * 1000L, febLeapRange.second - febLeapRange.first)
+
+        // Exact day range -> exactly 24 hours in UTC
+        val dayRange = HistoryDateFilter(year = 2026, month = 12, day = 12).toContiguousMillisRange(utc)!!
+        assertEquals(24L * 60L * 60L * 1000L, dayRange.second - dayRange.first)
+        assertTrue(utcMillis(2026, 12, 12, hour = 0) in dayRange.first until dayRange.second)
+        assertFalse(utcMillis(2026, 12, 13, hour = 0) in dayRange.first until dayRange.second)
+
+        // Non-contiguous filters return null so caller falls back to calendar matching
+        assertEquals(null, HistoryDateFilter().toContiguousMillisRange(utc))
+        assertEquals(null, HistoryDateFilter(month = 12).toContiguousMillisRange(utc))
+        assertEquals(null, HistoryDateFilter(day = 15).toContiguousMillisRange(utc))
+        assertEquals(null, HistoryDateFilter(year = 2026, day = 15).toContiguousMillisRange(utc))
+    }
+
+    @Test
+    fun matchesDeletedEntryMatchesEitherCreatedOrDeletedTimestamp() {
+        val cal = Calendar.getInstance(utc)
+        val createdMay10 = utcMillis(2026, 5, 10)
+        val deletedJun03 = utcMillis(2026, 6, 3)
+
+        assertTrue(
+            HistoryDateFilter(year = 2026, month = 5, day = 10)
+                .matchesDeletedEntry(createdMay10, deletedJun03, cal)
+        )
+        assertTrue(
+            HistoryDateFilter(year = 2026, month = 6, day = 3)
+                .matchesDeletedEntry(createdMay10, deletedJun03, cal)
+        )
+        assertFalse(
+            HistoryDateFilter(year = 2026, month = 7, day = 1)
+                .matchesDeletedEntry(createdMay10, deletedJun03, cal)
+        )
+    }
 }

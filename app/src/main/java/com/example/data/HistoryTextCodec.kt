@@ -221,7 +221,13 @@ object HistoryTextCodec {
         val dateText = formatter.format(Date(entry.createdAtMillis))
         val catText = categoryToDisplay(entry.category, isTurkish)
         val fallbackTitle = if (isTurkish) "Hesaplama" else "Calculation"
-        val titleText = escapeSingleLine(entry.title.ifBlank { fallbackTitle })
+        val localizedTitle = when {
+            entry.title.isBlank() -> fallbackTitle
+            !isTurkish && entry.title == "Hesaplama" -> "Calculation"
+            isTurkish && entry.title == "Calculation" -> "Hesaplama"
+            else -> entry.title
+        }
+        val titleText = escapeSingleLine(localizedTitle)
         sb.appendLine("[$dateText] | $catText | $titleText")
 
         val exprKey = if (isTurkish) "İfade " else "Expr  "
