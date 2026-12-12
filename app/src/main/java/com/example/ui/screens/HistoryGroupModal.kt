@@ -410,7 +410,7 @@ fun HistoryGroupEditorModal(
                         items(allActiveEntries, key = { it.uuid }) { entry ->
                             val isSelected = entry.uuid in selectedUuids
                             val dateLabel = remember(entry.createdAtMillis, isTurkish) {
-                                val fmt = if (isTurkish) GroupDateFormatTr.get()!! else GroupDateFormatEn.get()!!
+                                val fmt = requireNotNull(if (isTurkish) GroupDateFormatTr.get() else GroupDateFormatEn.get())
                                 fmt.format(Date(entry.createdAtMillis))
                             }
                             Row(

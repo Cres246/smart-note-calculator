@@ -452,7 +452,10 @@ class DocumentsSyncManager(context: Context) {
                 BackupJsonCodec.decodeBackup(rawText).isNotEmpty()
             } else {
                 val decoded = HistoryTextCodec.decodeLedgerText(rawText)
-                decoded.entries.isNotEmpty() || decoded.archivedLabels.isNotEmpty() || decoded.groups.isNotEmpty()
+                decoded.entries.isNotEmpty() ||
+                    decoded.archivedLabels.isNotEmpty() ||
+                    decoded.groups.isNotEmpty() ||
+                    decoded.categoryOverrides.isNotEmpty()
             }
         }.getOrDefault(false)
     }

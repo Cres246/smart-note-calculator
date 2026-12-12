@@ -38,19 +38,21 @@ jobs:
             yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
           fi
 
-      - name: Setup Gradle 9.3.1
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '9.3.1'
 
-      - name: Run unit tests
+      - name: Run unit tests via Gradle Wrapper
         run: >
-          gradle :app:testDebugUnitTest
+          ./gradlew :app:testDebugUnitTest
           --tests "com.example.MathEngineTest"
           --tests "com.example.CalculatorInputReducerTest"
           --tests "com.example.HistoryTextCodecTest"
           --tests "com.example.HistoryDateFilterTest"
           --tests "com.example.NoteCategorizerTest"
+          --tests "com.example.BackupJsonCodecTest"
+          --tests "com.example.DeskMathCalculatorsTest"
+          --tests "com.example.HistoryLedgerAggregatorTest"
+          --tests "com.example.HistoryRepositoryTest"
 
       - name: Prepare release signing keystore
         env:
@@ -71,7 +73,7 @@ jobs:
           fi
 
       - name: Build R8 Full Mode Release APK
-        run: gradle :app:assembleRelease
+        run: ./gradlew :app:assembleRelease
 
       - name: Verify R8 Full Mode output and stage APK
         run: |
@@ -84,7 +86,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VER_TAG="${GITHUB_REF#refs/tags/}"
           else
-            VER_TAG="v2.0.6"
+            VER_TAG="v2.0.7"
           fi
           echo "VER_TAG=${VER_TAG}" >> "$GITHUB_ENV"
 

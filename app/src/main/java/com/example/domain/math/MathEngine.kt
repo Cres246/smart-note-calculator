@@ -1238,8 +1238,7 @@ object MathEngine {
                     acc = when (next.op) {
                         MathOp.MUL -> mulVals(acc, right.value)
                         MathOp.DIV -> divVals(acc, right.value)
-                        MathOp.MOD -> modVals(acc, right.value)
-                        else -> acc
+                        else -> modVals(acc, right.value)
                     }
                 } else {
                     break
@@ -1281,8 +1280,7 @@ object MathEngine {
                 val computed = when (next.op) {
                     MathOp.POW -> powVals(base.value, rhs.value)
                     MathOp.NTH_ROOT -> nthRootVals(base.value, rhs.value)
-                    MathOp.EXP10 -> exp10Vals(base.value, rhs.value)
-                    else -> base.value
+                    else -> exp10Vals(base.value, rhs.value)
                 }
                 return FactorResult(computed, hadPercent = false)
             }

@@ -413,8 +413,9 @@ fun LabelArchiveModal(
                 }
 
                 // Active category total banner
-                if (selectedCategoryId != null && selectedCategoryTotal.isNotBlank()) {
-                    val activeCat = CategoryCatalog.byId(selectedCategoryId!!)
+                val activeSelectedCatId = selectedCategoryId
+                if (activeSelectedCatId != null && selectedCategoryTotal.isNotBlank()) {
+                    val activeCat = CategoryCatalog.byId(activeSelectedCatId)
                     val accent = Color(activeCat.colorArgb)
                     Spacer(modifier = Modifier.height(7.dp))
                     Row(
@@ -511,7 +512,7 @@ private fun LabelArchiveRow(
 ) {
     val isTurkish = AppLocale.isTurkish(LocalContext.current)
     val dateLabel = remember(item.lastUsedAtMillis, isTurkish) {
-        val fmt = if (isTurkish) ArchiveDateFormatTr.get()!! else ArchiveDateFormatEn.get()!!
+        val fmt = requireNotNull(if (isTurkish) ArchiveDateFormatTr.get() else ArchiveDateFormatEn.get())
         fmt.format(Date(item.lastUsedAtMillis))
     }
     val totalFormatted = remember(item.totalCanonicalAmount) {
