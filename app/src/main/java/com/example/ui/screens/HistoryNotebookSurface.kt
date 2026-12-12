@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -68,11 +70,15 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -117,10 +123,10 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-// Borderless brighter-white ruled notebook paper cards: lets the underlying cotton paper grain
-// show through in a cleaner, whiter tone while re-drawing crisp pixel-aligned horizontal blue rules
-// directly inside each card — zero box outlines, zero extra border strokes.
-private val WhiterCardPaperTint = Color(0x94FFFFFF)
+// Softly feathered bright-white ruled notebook cards: brighter white through the card body while
+// softly fading along the edges and corners closest to the ruled lines so the underlying ledger
+// lines stand out cleanly without hard geometric box borders.
+private val WhiterCardPaperTint = Color(0xBAFFFFFF)
 private val PaperTabWash = Color(0x38FFFFFF)
 private val PaperTabHairline = Color(0x4A6D665B)
 private val LedgerRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.44f)
@@ -1610,33 +1616,69 @@ private fun LedgerSectionTab(
 }
 
 /**
- * Borderless whiter ruled notebook paper card modifier (`drawWithCache`, 0 per-frame allocations):
- * applies a clean brighter-white veil over the underlying cotton notebook texture (so the natural
- * paper grain remains visible while standing out cleanly as its own card region) and mirrors the
- * exact pixel-aligned horizontal blue ledger rules (`linePx`) inside the card — zero outlines or
- * extra border strokes.
+ * Borderless bright-white ruled notebook card modifier (`drawWithCache`, 0 per-frame allocations):
+ * draws a softly feathered brighter-white wash whose edges and corners gently fade away near the
+ * ruled lines (eliminating sharp geometric box corners) and preserves crisp, prominent horizontal
+ * blue ledger rules seamlessly across the card.
  */
 private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWithCache {
     val ruleStrokePx = 0.85.dp.toPx()
     val haloStrokePx = 1.9.dp.toPx()
     val step = linePx.coerceAtLeast(1).toFloat()
-    // Exact optical compensation over WhiterCardPaperTint (alpha ~0.58) so internal horizontal
-    // blue rules match the outer notebook lines' brightness & thickness seamlessly.
-    val cardRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.32f)
-    val cardHaloBlue = Color(0xFF8AA4B8).copy(alpha = 0.06f)
+
+    // Softly inset rounded white cloud with Gaussian feather so edges & corners near the ruled lines fade gently
+    val insetX = 3.5.dp.toPx()
+    val insetY = 4.2.dp.toPx()
+    val cornerPx = 11.dp.toPx()
+    val blurPx = 7.5.dp.toPx()
+    val featheredWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = WhiterCardPaperTint.toArgb()
+        maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+    }
+
+    // Feathered horizontal blue rule overlay so internal ledger lines stay prominent across the brighter white center
+    // and merge seamlessly into the untouched background notebook lines at the faded edges
+    val cardRuleBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xFF8AA4B8).copy(alpha = 0.04f),
+            0.07f to Color(0xFF8AA4B8).copy(alpha = 0.40f),
+            0.93f to Color(0xFF8AA4B8).copy(alpha = 0.40f),
+            1.00f to Color(0xFF8AA4B8).copy(alpha = 0.04f)
+        )
+    )
+    val cardHaloBrush = Brush.horizontalGradient(
+        colorStops = arrayOf(
+            0.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f),
+            0.07f to Color(0xFF8AA4B8).copy(alpha = 0.075f),
+            0.93f to Color(0xFF8AA4B8).copy(alpha = 0.075f),
+            1.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f)
+        )
+    )
 
     onDrawBehind {
-        drawRect(color = WhiterCardPaperTint)
+        if (size.width > insetX * 2f && size.height > insetY * 2f) {
+            drawIntoCanvas { canvas ->
+                canvas.nativeCanvas.drawRoundRect(
+                    insetX,
+                    insetY,
+                    size.width - insetX,
+                    size.height - insetY,
+                    cornerPx,
+                    cornerPx,
+                    featheredWhitePaint
+                )
+            }
+        }
         var y = step
         while (y < size.height - 0.5f) {
             drawLine(
-                color = cardHaloBlue,
+                brush = cardHaloBrush,
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
                 strokeWidth = haloStrokePx
             )
             drawLine(
-                color = cardRuleBlue,
+                brush = cardRuleBrush,
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
                 strokeWidth = ruleStrokePx
@@ -1675,9 +1717,9 @@ private fun LedgerGroupCard(
         modifier = Modifier
             .fillMaxWidth()
             .snapHeightToLineGridTop(linePx)
+            .whiterRuledPaperCard(linePx = linePx)
             .clip(SlipCornerShape)
             .testTag("history_group_card_$groupUuid")
-            .whiterRuledPaperCard(linePx = linePx)
             .clickable { onOpenGroup(groupUuid) }
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
@@ -1829,9 +1871,9 @@ private fun LedgerAutoCategoryCard(
         modifier = Modifier
             .fillMaxWidth()
             .snapHeightToLineGridTop(linePx)
+            .whiterRuledPaperCard(linePx = linePx)
             .clip(SlipCornerShape)
             .testTag("history_category_card_${cat.id}")
-            .whiterRuledPaperCard(linePx = linePx)
             .clickable { onOpenCategory(cat.id) }
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 8.dp)) {
@@ -1951,14 +1993,14 @@ private fun LedgerHistoryCard(
         badgeColor
     }
 
-    // Borderless whiter ruled notebook paper card locked to exact 24dp ruled lines.
+    // Softly feathered bright-white ruled notebook paper card locked to exact 24dp ruled lines.
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .snapHeightToLineGridTop(linePx)
+            .whiterRuledPaperCard(linePx = linePx)
             .clip(SlipCornerShape)
             .testTag("history_entry_${entry.id}")
-            .whiterRuledPaperCard(linePx = linePx)
             .clickable { onTapEntry(entry) }
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
