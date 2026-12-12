@@ -231,75 +231,23 @@ internal fun Modifier.backspaceHoldGesture(
     }
 }
 
-private const val NOTE_LONG_PRESS_MS = 150L
+private const val NOTE_LONG_PRESS_MS = APP_LONG_PRESS_MS
 
 /**
  * Fixed 150ms fast tap / long-press detector for adding & editing number notes.
- * Completely independent of Android system settings or ADB `long_press_timeout` values,
- * ensuring identical responsive number editing across every device and user.
+ * Shares [APP_LONG_PRESS_MS] across all devices and screens.
  */
 private fun Modifier.tapOrTimedLongPress(
     key: Any?,
     scope: CoroutineScope,
     onTap: (Offset) -> Unit,
     onLongPress: () -> Unit
-): Modifier = this.pointerInput(key) {
-    val touchSlop = viewConfiguration.touchSlop
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = true)
-        val downPos = down.position
-        val pointerId = down.id
-        var longPressTriggered = false
-        var movedPastSlop = false
-        var gestureEnded = false
-
-        val longPressJob = scope.launch {
-            delay(NOTE_LONG_PRESS_MS)
-            if (!movedPastSlop && !gestureEnded) {
-                longPressTriggered = true
-                onLongPress()
-            }
-        }
-
-        try {
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                if (!change.pressed) {
-                    gestureEnded = true
-                    if (longPressTriggered) {
-                        // Consume the UP event after long-press so ancestor Box.clickable
-                        // never interprets lifting the finger as a blank-LCD tap that closes the editor.
-                        change.consume()
-                    } else if (!movedPastSlop && !change.isConsumed) {
-                        change.consume()
-                        onTap(downPos)
-                    }
-                    break
-                }
-                if (longPressTriggered) {
-                    // Once long-press has triggered, keep consuming all move events until finger-up
-                    // even if the finger jitters or the keyboard/editor shifts layout.
-                    change.consume()
-                    continue
-                }
-                if (change.isConsumed) {
-                    movedPastSlop = true
-                    longPressJob.cancel()
-                    break
-                }
-                if ((change.position - downPos).getDistance() > touchSlop) {
-                    movedPastSlop = true
-                    longPressJob.cancel()
-                    break
-                }
-            }
-        } finally {
-            gestureEnded = true
-            longPressJob.cancel()
-        }
-    }
-}
+): Modifier = this.appTapOrLongPress(
+    key = key,
+    scope = scope,
+    onTap = onTap,
+    onLongPress = onLongPress
+)
 
 /**
  * Draws a crisp retro segmented LCD bar with subtle glass drop-shadow underneath.

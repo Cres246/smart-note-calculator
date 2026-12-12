@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +41,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,6 +93,7 @@ import com.example.domain.math.UnitPriceErrorCode
 import com.example.domain.math.UnitPriceUnit
 import com.example.domain.math.UnitPriceWinner
 import com.example.ui.components.PhotorealisticNotebookShell
+import com.example.ui.components.appTapOrLongPress
 import com.example.ui.theme.EditorialFontFamily
 import com.example.ui.theme.ForestInk
 import com.example.ui.theme.FountainPenBlue
@@ -167,6 +169,7 @@ fun MathNotebookSurface(
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
+    val longPressScope = rememberCoroutineScope()
     val clearFocusInteraction = remember { MutableInteractionSource() }
     var focusedSection by remember { mutableStateOf(MathFocusedSection.NONE) }
     var proportionSectionTopPx by remember { mutableIntStateOf(0) }
@@ -529,9 +532,11 @@ fun MathNotebookSurface(
                                     modifier = Modifier
                                         .fillMaxHeight()
                                         .clip(RoundedCornerShape(4.dp))
-                                        .combinedClickable(
-                                            onClick = { focusManager.clearFocus() },
-                                            onLongClick = {
+                                        .appTapOrLongPress(
+                                            key = Triple(dl.canonicalSpeedMBps, dl.speedMBpsFormatted, dl.speedMbpsFormatted),
+                                            scope = longPressScope,
+                                            onTap = { focusManager.clearFocus() },
+                                            onLongPress = {
                                                 haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 onSendValueToCalc(
                                                     dl.canonicalSpeedMBps,
@@ -573,9 +578,11 @@ fun MathNotebookSurface(
                                 .fillMaxWidth()
                                 .height(squaresDp(3))
                                 .clip(RoundedCornerShape(4.dp))
-                                .combinedClickable(
-                                    onClick = { focusManager.clearFocus() },
-                                    onLongClick = {
+                                .appTapOrLongPress(
+                                    key = Triple(dl.transferCanonicalValue, dlTransferLabel, dl.formattedDuration),
+                                    scope = longPressScope,
+                                    onTap = { focusManager.clearFocus() },
+                                    onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onSendValueToCalc(
                                             dl.transferCanonicalValue,
@@ -1174,9 +1181,11 @@ fun MathNotebookSurface(
                                 .fillMaxWidth()
                                 .height(squaresDp(3))
                                 .clip(RoundedCornerShape(4.dp))
-                                .combinedClickable(
-                                    onClick = { focusManager.clearFocus() },
-                                    onLongClick = {
+                                .appTapOrLongPress(
+                                    key = Triple(up.cheaperUnitPriceCanonical, transferLabel, unitRateSuffix),
+                                    scope = longPressScope,
+                                    onTap = { focusManager.clearFocus() },
+                                    onLongPress = {
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                         onSendValueToCalc(
                                             up.cheaperUnitPriceCanonical,
@@ -1356,6 +1365,9 @@ private fun PaperNumberField(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
+    val longPressScope = rememberCoroutineScope()
+    val currentValue by rememberUpdatedState(value)
+    val currentOnLongPressValue by rememberUpdatedState(onLongPressValue)
 
     var isFocused by remember { mutableStateOf(false) }
     var guardSelectAll by remember { mutableStateOf(false) }
@@ -1428,21 +1440,24 @@ private fun PaperNumberField(
                     .padding(bottom = 2.dp)
                     .then(
                         if (onLongPressValue != null) {
-                            Modifier.combinedClickable(
-                                onClick = {
+                            Modifier.appTapOrLongPress(
+                                key = Unit,
+                                scope = longPressScope,
+                                onTap = {
                                     if (!isFocused) {
+                                        val v = currentValue
                                         textFieldValue = TextFieldValue(
-                                            text = value,
-                                            selection = TextRange(0, value.length)
+                                            text = v,
+                                            selection = TextRange(0, v.length)
                                         )
-                                        guardSelectAll = value.isNotEmpty()
+                                        guardSelectAll = v.isNotEmpty()
                                         focusRequester.requestFocus()
                                         keyboardController?.show()
                                     }
                                 },
-                                onLongClick = {
+                                onLongPress = {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPressValue()
+                                    currentOnLongPressValue?.invoke()
                                 }
                             )
                         } else {
@@ -1594,23 +1609,37 @@ private fun PaperNumberField(
                     modifier = Modifier
                         .matchParentSize()
                         .clip(RoundedCornerShape(6.dp))
-                        .combinedClickable(
-                            onClick = {
-                                textFieldValue = TextFieldValue(
-                                    text = value,
-                                    selection = TextRange(0, value.length)
+                        .then(
+                            if (onLongPressValue != null) {
+                                Modifier.appTapOrLongPress(
+                                    key = Unit,
+                                    scope = longPressScope,
+                                    onTap = {
+                                        val v = currentValue
+                                        textFieldValue = TextFieldValue(
+                                            text = v,
+                                            selection = TextRange(0, v.length)
+                                        )
+                                        guardSelectAll = v.isNotEmpty()
+                                        focusRequester.requestFocus()
+                                        keyboardController?.show()
+                                    },
+                                    onLongPress = {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        currentOnLongPressValue?.invoke()
+                                    }
                                 )
-                                guardSelectAll = value.isNotEmpty()
-                                focusRequester.requestFocus()
-                                keyboardController?.show()
-                            },
-                            onLongClick = if (onLongPressValue != null) {
-                                {
-                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onLongPressValue()
-                                }
                             } else {
-                                null
+                                Modifier.clickable {
+                                    val v = currentValue
+                                    textFieldValue = TextFieldValue(
+                                        text = v,
+                                        selection = TextRange(0, v.length)
+                                    )
+                                    guardSelectAll = v.isNotEmpty()
+                                    focusRequester.requestFocus()
+                                    keyboardController?.show()
+                                }
                             }
                         )
                 )

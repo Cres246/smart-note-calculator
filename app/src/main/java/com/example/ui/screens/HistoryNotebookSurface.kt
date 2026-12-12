@@ -79,9 +79,11 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -101,6 +103,7 @@ import com.example.data.HistoryCategory
 import com.example.data.HistoryEntity
 import com.example.domain.math.NumberFormatter
 import com.example.ui.components.PhotorealisticNotebookShell
+import com.example.ui.components.appTapOrLongPress
 import com.example.ui.theme.EditorialFontFamily
 import com.example.ui.theme.ForestInk
 import com.example.ui.theme.FountainPenBlue
@@ -123,10 +126,11 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-// Softly feathered bright-white ruled notebook cards: brighter white through the card body while
-// softly fading along the edges and corners closest to the ruled lines so the underlying ledger
-// lines stand out cleanly without hard geometric box borders.
-private val WhiterCardPaperTint = Color(0xBAFFFFFF)
+// Two-layer feathered bright-white ruled notebook cards: brighter luminous white concentrated
+// through the card center, tapering down cleanly toward the edges and deeply fading near the
+// corners & ruled lines so the notebook's ruled lines stay prominently visible.
+private val WhiterCardOuterTint = Color(0x9AFFFFFF)
+private val WhiterCardCoreTint = Color(0xCCFFFFFF)
 private val PaperTabWash = Color(0x38FFFFFF)
 private val PaperTabHairline = Color(0x4A6D665B)
 private val LedgerRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.44f)
@@ -1617,55 +1621,75 @@ private fun LedgerSectionTab(
 
 /**
  * Borderless bright-white ruled notebook card modifier (`drawWithCache`, 0 per-frame allocations):
- * draws a softly feathered brighter-white wash whose edges and corners gently fade away near the
- * ruled lines (eliminating sharp geometric box corners) and preserves crisp, prominent horizontal
- * blue ledger rules seamlessly across the card.
+ * stacks two softly feathered concentric white washes so the center is noticeably brighter while
+ * the edges and corners near the ruled lines fade deeply into the paper, letting the notebook's
+ * blue ruled lines stand out cleanly.
  */
 private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWithCache {
     val ruleStrokePx = 0.85.dp.toPx()
     val haloStrokePx = 1.9.dp.toPx()
     val step = linePx.coerceAtLeast(1).toFloat()
 
-    // Softly inset rounded white cloud with Gaussian feather so edges & corners near the ruled lines fade gently
-    val insetX = 3.5.dp.toPx()
-    val insetY = 4.2.dp.toPx()
-    val cornerPx = 11.dp.toPx()
-    val blurPx = 7.5.dp.toPx()
-    val featheredWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = WhiterCardPaperTint.toArgb()
-        maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+    // Outer gentle fade: wide soft dissolve near corners and top/bottom ruled lines
+    val outerInsetX = 4.5.dp.toPx()
+    val outerInsetY = 5.8.dp.toPx()
+    val outerCornerPx = 15.dp.toPx()
+    val outerWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = WhiterCardOuterTint.toArgb()
+        maskFilter = BlurMaskFilter(10.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
     }
 
-    // Feathered horizontal blue rule overlay so internal ledger lines stay prominent across the brighter white center
-    // and merge seamlessly into the untouched background notebook lines at the faded edges
+    // Inner bright core: boosts whiteness through the middle where text sits while staying well back from corners/lines
+    val coreInsetX = 11.dp.toPx()
+    val coreInsetY = 8.dp.toPx()
+    val coreCornerPx = 16.dp.toPx()
+    val coreWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = WhiterCardCoreTint.toArgb()
+        maskFilter = BlurMaskFilter(9.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+    }
+
+    // Feathered horizontal blue rule overlay keeping lines crisp across the bright white center
+    // and merging invisibly into the real background lines at the faded edges
     val cardRuleBrush = Brush.horizontalGradient(
         colorStops = arrayOf(
-            0.00f to Color(0xFF8AA4B8).copy(alpha = 0.04f),
-            0.07f to Color(0xFF8AA4B8).copy(alpha = 0.40f),
-            0.93f to Color(0xFF8AA4B8).copy(alpha = 0.40f),
-            1.00f to Color(0xFF8AA4B8).copy(alpha = 0.04f)
+            0.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f),
+            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.45f),
+            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.45f),
+            1.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f)
         )
     )
     val cardHaloBrush = Brush.horizontalGradient(
         colorStops = arrayOf(
             0.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f),
-            0.07f to Color(0xFF8AA4B8).copy(alpha = 0.075f),
-            0.93f to Color(0xFF8AA4B8).copy(alpha = 0.075f),
+            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.085f),
+            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.085f),
             1.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f)
         )
     )
 
     onDrawBehind {
-        if (size.width > insetX * 2f && size.height > insetY * 2f) {
-            drawIntoCanvas { canvas ->
-                canvas.nativeCanvas.drawRoundRect(
-                    insetX,
-                    insetY,
-                    size.width - insetX,
-                    size.height - insetY,
-                    cornerPx,
-                    cornerPx,
-                    featheredWhitePaint
+        drawIntoCanvas { canvas ->
+            val nc = canvas.nativeCanvas
+            if (size.width > outerInsetX * 2f && size.height > outerInsetY * 2f) {
+                nc.drawRoundRect(
+                    outerInsetX,
+                    outerInsetY,
+                    size.width - outerInsetX,
+                    size.height - outerInsetY,
+                    outerCornerPx,
+                    outerCornerPx,
+                    outerWhitePaint
+                )
+            }
+            if (size.width > coreInsetX * 2f && size.height > coreInsetY * 2f) {
+                nc.drawRoundRect(
+                    coreInsetX,
+                    coreInsetY,
+                    size.width - coreInsetX,
+                    size.height - coreInsetY,
+                    coreCornerPx,
+                    coreCornerPx,
+                    coreWhitePaint
                 )
             }
         }
@@ -1993,7 +2017,12 @@ private fun LedgerHistoryCard(
         badgeColor
     }
 
+    val cardGestureScope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
+    var isHoldingDetail by remember(entry.id) { mutableStateOf(false) }
+
     // Softly feathered bright-white ruled notebook paper card locked to exact 24dp ruled lines.
+    // Tap loads into calculator; unified 150ms hold reveals how chained results were calculated.
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2001,7 +2030,20 @@ private fun LedgerHistoryCard(
             .whiterRuledPaperCard(linePx = linePx)
             .clip(SlipCornerShape)
             .testTag("history_entry_${entry.id}")
-            .clickable { onTapEntry(entry) }
+            .appTapOrLongPress(
+                key = entry.id,
+                scope = cardGestureScope,
+                onTap = { onTapEntry(entry) },
+                onLongPress = {
+                    if (model.detailNotesLine.isNotBlank()) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        isHoldingDetail = true
+                    }
+                },
+                onLongPressRelease = {
+                    isHoldingDetail = false
+                }
+            )
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 6.dp)) {
             // Line 1: Category Emoji (tappable to correct & learn) + Stamp + Title + Timestamp + Actions
@@ -2280,8 +2322,8 @@ private fun LedgerHistoryCard(
                 }
             }
 
-            // Optional detail notes row (exact 1 ruled line when present, baseline resting on rule)
-            if (model.detailNotesLine.isNotBlank()) {
+            // Calculation-detail notes row: revealed ONLY while holding the card (unified 150ms long-press)
+            if (isHoldingDetail && model.detailNotesLine.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
