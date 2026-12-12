@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Matrix
+import android.net.Uri
+import android.os.Build
+import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -94,6 +100,23 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 private enum class DragAxis { NONE, HORIZONTAL, VERTICAL, SCIENTIFIC_FLIP }
+
+private class OpenDocumentsBackupContract : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent {
+        val intent = super.createIntent(context, input)
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val docsUri = Uri.parse(
+                "content://com.android.externalstorage.documents/document/primary%3ADocuments"
+            )
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, docsUri)
+        }
+        return intent
+    }
+}
 
 // Single unified calm accelerated desk glide (one constant speed for both swipe & button, zero elastic bounce):
 private val DeskSingleGlideEasing = CubicBezierEasing(0.22f, 0.08f, 0.20f, 1.0f)
@@ -319,6 +342,37 @@ fun DeskWorkspaceScreen(
         }
     }
 
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = OpenDocumentsBackupContract()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            scope.launch {
+                val rawText = runCatching {
+                    context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                        it.readText()
+                    }
+                }.getOrNull()
+                if (!rawText.isNullOrBlank()) {
+                    viewModel.importBackupFromText(rawText, sourceUri = uri)
+                } else {
+                    viewModel.notifyMessage(context.getString(R.string.status_invalid_format))
+                }
+            }
+        }
+    }
+
+    val onTriggerImportBackup = remember(importBackupLauncher) {
+        {
+            importBackupLauncher.launch(arrayOf("text/plain", "application/json", "*/*"))
+        }
+    }
+
     val onReturnToCalculatorFromHistory = remember(viewModel) {
         { viewModel.setDeskZone(DeskZone.CALCULATOR) }
     }
@@ -367,14 +421,95 @@ fun DeskWorkspaceScreen(
                     groupDetailListState.firstVisibleItemScrollOffset == 0
             }
         }
-        var pinnedHistoryToBottom by remember { mutableStateOf(true) }
-        var pinnedCategoryDetailToBottom by remember { mutableStateOf(true) }
-        var pinnedGroupDetailToBottom by remember { mutableStateOf(true) }
-        LaunchedEffect(showHistoryNotebook, isHistoryAtBottom, isCategoryDetailAtBottom, isGroupDetailAtBottom) {
-            if (showHistoryNotebook) {
-                pinnedHistoryToBottom = isHistoryAtBottom
-                pinnedCategoryDetailToBottom = isCategoryDetailAtBottom
-                pinnedGroupDetailToBottom = isGroupDetailAtBottom
+        val currentActiveZone by rememberUpdatedState(state.activeZone)
+        val currentKeypadMode by rememberUpdatedState(state.keypadMode)
+
+        // History ALWAYS opens at the very bottom (newest entry, index 0 in reverseLayout = true).
+        // The ONLY exception is when the user manually scrolled upward while inside History
+        // and has not scrolled back down to the bottom yet.
+        var userManuallyScrolledUpHistory by remember { mutableStateOf(false) }
+        var userManuallyScrolledUpCategoryDetail by remember { mutableStateOf(false) }
+        var userManuallyScrolledUpGroupDetail by remember { mutableStateOf(false) }
+
+        LaunchedEffect(historyListState) {
+            snapshotFlow {
+                Triple(
+                    currentActiveZone == DeskZone.HISTORY_NOTEBOOK,
+                    historyListState.isScrollInProgress,
+                    isHistoryAtBottom
+                )
+            }.collect { (inHistory, scrolling, atBottom) ->
+                if (atBottom) {
+                    userManuallyScrolledUpHistory = false
+                } else if (inHistory && scrolling) {
+                    userManuallyScrolledUpHistory = true
+                }
+            }
+        }
+        LaunchedEffect(categoryDetailListState) {
+            snapshotFlow {
+                Triple(
+                    currentActiveZone == DeskZone.HISTORY_NOTEBOOK,
+                    categoryDetailListState.isScrollInProgress,
+                    isCategoryDetailAtBottom
+                )
+            }.collect { (inHistory, scrolling, atBottom) ->
+                if (atBottom) {
+                    userManuallyScrolledUpCategoryDetail = false
+                } else if (inHistory && scrolling) {
+                    userManuallyScrolledUpCategoryDetail = true
+                }
+            }
+        }
+        LaunchedEffect(groupDetailListState) {
+            snapshotFlow {
+                Triple(
+                    currentActiveZone == DeskZone.HISTORY_NOTEBOOK,
+                    groupDetailListState.isScrollInProgress,
+                    isGroupDetailAtBottom
+                )
+            }.collect { (inHistory, scrolling, atBottom) ->
+                if (atBottom) {
+                    userManuallyScrolledUpGroupDetail = false
+                } else if (inHistory && scrolling) {
+                    userManuallyScrolledUpGroupDetail = true
+                }
+            }
+        }
+        LaunchedEffect(state.selectedAutoCategoryId) {
+            userManuallyScrolledUpCategoryDetail = false
+        }
+        LaunchedEffect(state.selectedGroupUuid) {
+            userManuallyScrolledUpGroupDetail = false
+        }
+
+        // Immediately snap to the newest bottom item whenever History becomes visible or a new
+        // calculation shifts LazyColumn's key anchor away from index 0 (unless manually scrolled up).
+        LaunchedEffect(showHistoryNotebook, state.activeZone, isHistoryAtBottom, userManuallyScrolledUpHistory) {
+            if (showHistoryNotebook &&
+                !userManuallyScrolledUpHistory &&
+                !isHistoryAtBottom &&
+                !historyListState.isScrollInProgress
+            ) {
+                historyListState.scrollToItem(0, 0)
+            }
+        }
+        LaunchedEffect(showHistoryNotebook, state.activeZone, isCategoryDetailAtBottom, userManuallyScrolledUpCategoryDetail) {
+            if (showHistoryNotebook &&
+                !userManuallyScrolledUpCategoryDetail &&
+                !isCategoryDetailAtBottom &&
+                !categoryDetailListState.isScrollInProgress
+            ) {
+                categoryDetailListState.scrollToItem(0, 0)
+            }
+        }
+        LaunchedEffect(showHistoryNotebook, state.activeZone, isGroupDetailAtBottom, userManuallyScrolledUpGroupDetail) {
+            if (showHistoryNotebook &&
+                !userManuallyScrolledUpGroupDetail &&
+                !isGroupDetailAtBottom &&
+                !groupDetailListState.isScrollInProgress
+            ) {
+                groupDetailListState.scrollToItem(0, 0)
             }
         }
 
@@ -383,9 +518,6 @@ fun DeskWorkspaceScreen(
         val currentCategoryDetailListState by rememberUpdatedState(categoryDetailListState)
         val currentGroupsListState by rememberUpdatedState(groupsListState)
         val currentGroupDetailListState by rememberUpdatedState(groupDetailListState)
-
-        val currentActiveZone by rememberUpdatedState(state.activeZone)
-        val currentKeypadMode by rememberUpdatedState(state.keypadMode)
         val glideState = remember {
             object {
                 var job: Job? = null
@@ -451,21 +583,22 @@ fun DeskWorkspaceScreen(
                 focusManager.clearFocus(force = true)
             }
             if (state.activeZone == DeskZone.HISTORY_NOTEBOOK) {
-                if (pinnedHistoryToBottom && (
+                viewModel.checkLatestDocumentsBackup(notifyIfImported = true)
+                if (!userManuallyScrolledUpHistory && (
                         currentHistoryListState.firstVisibleItemIndex != 0 ||
                             currentHistoryListState.firstVisibleItemScrollOffset != 0
                         )
                 ) {
                     currentHistoryListState.scrollToItem(0, 0)
                 }
-                if (pinnedCategoryDetailToBottom && (
+                if (!userManuallyScrolledUpCategoryDetail && (
                         currentCategoryDetailListState.firstVisibleItemIndex != 0 ||
                             currentCategoryDetailListState.firstVisibleItemScrollOffset != 0
                         )
                 ) {
                     currentCategoryDetailListState.scrollToItem(0, 0)
                 }
-                if (pinnedGroupDetailToBottom && (
+                if (!userManuallyScrolledUpGroupDetail && (
                         currentGroupDetailListState.firstVisibleItemIndex != 0 ||
                             currentGroupDetailListState.firstVisibleItemScrollOffset != 0
                         )
@@ -867,7 +1000,9 @@ fun DeskWorkspaceScreen(
                     selectedGroupUuid = state.selectedGroupUuid,
                     documentSyncLocation = state.documentSyncLocation,
                     onExportBackup = onTriggerExportBackup,
+                    onImportBackup = onTriggerImportBackup,
                     onReturnToCalculator = onReturnToCalculatorFromHistory,
+                    isHistoryActive = state.activeZone == DeskZone.HISTORY_NOTEBOOK,
                     listState = historyListState,
                     categoriesListState = categoriesListState,
                     categoryDetailListState = categoryDetailListState,
@@ -1031,7 +1166,9 @@ private fun HistoryNotebookHost(
     selectedGroupUuid: String?,
     documentSyncLocation: String,
     onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
     onReturnToCalculator: () -> Unit,
+    isHistoryActive: Boolean,
     listState: LazyListState,
     categoriesListState: LazyListState,
     categoryDetailListState: LazyListState,
@@ -1101,7 +1238,9 @@ private fun HistoryNotebookHost(
         onDeleteEntry = viewModel::softDeleteHistoryEntry,
         onOpenDeletedHistory = viewModel::openDeletedHistory,
         onExportBackup = onExportBackup,
+        onImportBackup = onImportBackup,
         onReturnToCalculator = onReturnToCalculator,
+        isHistoryActive = isHistoryActive,
         listState = listState,
         categoriesListState = categoriesListState,
         categoryDetailListState = categoryDetailListState,

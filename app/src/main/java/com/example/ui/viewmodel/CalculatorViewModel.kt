@@ -1,6 +1,7 @@
 package com.example.ui.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
@@ -1212,6 +1213,34 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    /**
+     * Imports a user-selected backup `.txt` / `.json` file (e.g. from SAF `Documents/` picker
+     * after an offline APK uninstall + reinstall on Android 11+) and remembers its URI for future checks.
+     */
+    fun importBackupFromText(rawContent: String, sourceUri: Uri? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            autoImportMutex.withLock {
+                runCatching {
+                    val summary = repository.importBackupAutoDetect(rawContent)
+                    repository.backfillLabelsFromHistory()
+                    if (sourceUri != null && (summary.importedCount > 0 || summary.skippedDuplicates > 0)) {
+                        documentsSyncManager.rememberSafBackupUri(sourceUri)
+                    }
+                    if (summary.importedCount > 0) {
+                        documentsSyncManager.markImportedHash(DocumentsSyncManager.computeContentHash(rawContent))
+                        showBanner(appStr(R.string.status_imported_only, summary.importedCount))
+                    } else if (summary.skippedDuplicates > 0) {
+                        showBanner(appStr(R.string.status_imported_only, summary.skippedDuplicates))
+                    } else {
+                        showBanner(appStr(R.string.status_invalid_format))
+                    }
+                }.onFailure {
+                    showBanner(appStr(R.string.status_invalid_format))
+                }
+            }
+        }
+    }
+
     private suspend fun performAutoImportLatestDocumentsLedger(notifyIfImported: Boolean) {
         autoImportMutex.withLock {
             runCatching {
@@ -1229,7 +1258,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     if (shouldImport) {
                         val summary = repository.importBackupAutoDetect(latest.content)
                         repository.backfillLabelsFromHistory()
-                        documentsSyncManager.markImportedHash(latest.contentHash)
+                        if (summary.importedCount > 0 || summary.skippedDuplicates > 0) {
+                            documentsSyncManager.markImportedHash(latest.contentHash)
+                        }
                         if (summary.importedCount > 0 && (notifyIfImported || !dbHasDataBefore)) {
                             showBanner(appStr(R.string.status_imported_only, summary.importedCount))
                         }
@@ -2342,7 +2373,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
         if (updatedTokens.isEmpty()) return
 
-        // 100ms debounced live auto-categorization while typing; immediate on blur/save
+        // Spec Section 6.4: 100ms debounced live auto-categorization while typing; immediate on blur/save
         pendingCategorizeJob?.cancel()
         pendingCategorizeJob = null
         if (!closeEditor && trimmedLabel.isNotBlank() && (labelChanged || !previousUserOverridden)) {

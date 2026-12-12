@@ -149,6 +149,7 @@
     <string name="history_date_clear">Temizle</string>
     <string name="history_date_apply">Uygula</string>
     <string name="history_empty">Defter boş</string>
+    <string name="history_restore_from_documents">Documents yedeğini geri yükle</string>
     <string name="history_no_matches">Kayıt bulunamadı</string>
     <string name="history_back_button">Hesap Makinesine Dön</string>
     <string name="history_badge_calc">Hesap</string>
