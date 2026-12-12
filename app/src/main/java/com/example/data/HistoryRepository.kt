@@ -21,6 +21,7 @@ class HistoryRepository(
     val allHistory: Flow<List<HistoryEntity>> = historyDao.getAllHistory()
     val activeHistory: Flow<List<HistoryEntity>> = historyDao.getActiveHistory()
     val deletedHistory: Flow<List<HistoryEntity>> = historyDao.getDeletedHistory()
+    val deletedHistoryCount: Flow<Int> = historyDao.getDeletedHistoryCount()
     val allLabels: Flow<List<LabelArchiveEntity>> = labelArchiveDao.getAllLabels()
     val activeGroups: Flow<List<HistoryGroupEntity>> = historyGroupDao.getActiveGroups()
     val activeGroupItems: Flow<List<HistoryGroupItemEntity>> = historyGroupDao.getActiveGroupItems()
@@ -55,10 +56,10 @@ class HistoryRepository(
         userCategoryOverrideDao.deactivateAll(nowMillis)
     }
 
-    suspend fun hasAnyHistory(): Boolean = historyDao.getAllHistorySnapshot().isNotEmpty()
+    suspend fun hasAnyHistory(): Boolean = historyDao.hasAnyHistory()
 
     suspend fun hasAnyPersistedData(): Boolean =
-        historyDao.getAllHistorySnapshot().isNotEmpty() ||
+        historyDao.hasAnyHistory() ||
             labelArchiveDao.getAllLabelsSnapshot().isNotEmpty() ||
             historyGroupDao.getActiveGroupsSnapshot().isNotEmpty()
 

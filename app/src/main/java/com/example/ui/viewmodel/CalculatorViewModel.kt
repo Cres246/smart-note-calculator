@@ -51,6 +51,7 @@ import com.example.domain.math.UnitPriceUnit
 import com.example.util.AppLocale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -75,7 +77,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.TimeZone
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 @Immutable
@@ -91,10 +93,18 @@ data class HistoryDateFilter(
         timeZone: TimeZone = TimeZone.getDefault()
     ): Boolean {
         if (!isActive) return true
-        val cal = Calendar.getInstance(timeZone).apply { timeInMillis = timestampMillis }
-        if (year != null && cal.get(Calendar.YEAR) != year) return false
-        if (month != null && (cal.get(Calendar.MONTH) + 1) != month) return false
-        if (day != null && cal.get(Calendar.DAY_OF_MONTH) != day) return false
+        return matchesTimestamp(timestampMillis, Calendar.getInstance(timeZone))
+    }
+
+    fun matchesTimestamp(
+        timestampMillis: Long,
+        reusableCal: Calendar
+    ): Boolean {
+        if (!isActive) return true
+        reusableCal.timeInMillis = timestampMillis
+        if (year != null && reusableCal.get(Calendar.YEAR) != year) return false
+        if (month != null && (reusableCal.get(Calendar.MONTH) + 1) != month) return false
+        if (day != null && reusableCal.get(Calendar.DAY_OF_MONTH) != day) return false
         return true
     }
 
@@ -506,9 +516,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         super.onCleared()
     }
 
+    @OptIn(FlowPreview::class)
     private val searchQueryFlow = _uiState
         .map { it.historySearchQuery.trim() }
         .distinctUntilChanged()
+        .debounce { query -> if (query.isEmpty()) 0L else 120L }
 
     private val dateFilterFlow = _uiState
         .map { it.historyDateFilter }
@@ -517,6 +529,18 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val selectedGroupUuidFlow = _uiState
         .map { it.selectedGroupUuid }
         .distinctUntilChanged()
+
+    // Progressive windowing limits keep History & Deleted modals instantaneous even at 10,000+ entries
+    private val _historyVisibleLimit = MutableStateFlow(HISTORY_PAGE_SIZE)
+    private val _deletedVisibleLimit = MutableStateFlow(DELETED_PAGE_SIZE)
+
+    fun loadMoreHistory() {
+        _historyVisibleLimit.update { (it + HISTORY_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE / 2) }
+    }
+
+    fun loadMoreDeleted() {
+        _deletedVisibleLimit.update { (it + DELETED_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE / 2) }
+    }
 
     val allActiveHistoryEntries: StateFlow<List<HistoryEntity>> =
         repository.activeHistory.stateIn(
@@ -556,8 +580,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             if (q.isEmpty() && !dateFilter.isActive) {
                 active
             } else {
+                val cal = Calendar.getInstance()
                 active.filter { item ->
-                    dateFilter.matchesTimestamp(item.createdAtMillis) &&
+                    dateFilter.matchesTimestamp(item.createdAtMillis, cal) &&
                         (q.isEmpty() || matchesHistorySearch(item, q))
                 }
             }
@@ -654,9 +679,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 if (memberUuids.isEmpty()) {
                     emptyList()
                 } else {
+                    val cal = Calendar.getInstance()
                     activeEntries.filter { entry ->
                         entry.uuid in memberUuids &&
-                            dateFilter.matchesTimestamp(entry.createdAtMillis) &&
+                            dateFilter.matchesTimestamp(entry.createdAtMillis, cal) &&
                             (q.isEmpty() || matchesHistorySearch(entry, q))
                     }
                 }
@@ -673,8 +699,21 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private val _categorizerEngine = MutableStateFlow(NoteCategorizerEngine.EMPTY)
     private val initialDocumentsCheckDone = CompletableDeferred<Unit>()
     private val autoImportMutex = Mutex()
-    private val parsedTokensCache = ConcurrentHashMap<String, ParsedHistoryCacheEntry>()
+    private val parsedCacheEpoch = AtomicInteger(1)
+    private val parsedTokensCacheLock = Any()
+    private val parsedTokensCache = object : LinkedHashMap<Long, CachedParsedRecord>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, CachedParsedRecord>?): Boolean {
+            return size > PARSED_CACHE_MAX_SIZE
+        }
+    }
     private var pendingCategorizeJob: Job? = null
+
+    private fun invalidateParsedHistoryCache() {
+        parsedCacheEpoch.incrementAndGet()
+        synchronized(parsedTokensCacheLock) {
+            parsedTokensCache.clear()
+        }
+    }
 
     val availableCategories: StateFlow<List<CategoryMeta>> =
         _categorizerEngine
@@ -719,11 +758,20 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.selectedAutoCategoryId }
         .distinctUntilChanged()
 
+    private data class CachedParsedRecord(
+        val tokensHash: Int,
+        val tokensLen: Int,
+        val titleHash: Int,
+        val epoch: Int,
+        val parsed: ParsedHistoryCacheEntry
+    )
+
     private data class ParsedHistoryCacheEntry(
         val tokens: List<FormattedHistoryToken>,
         val hasAnyTokenLabel: Boolean,
         val detailNotesLine: String,
         val deletedPreviewLine: String,
+        val extraSearchBlob: String,
         val primaryCategoryId: String,
         val primaryCategoryEmoji: String,
         val primaryCategoryColorArgb: Long,
@@ -772,14 +820,28 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 hasAnyTokenLabel = false,
                 detailNotesLine = "",
                 deletedPreviewLine = entry.expressionPreview,
+                extraSearchBlob = "",
                 primaryCategoryId = "",
                 primaryCategoryEmoji = "",
                 primaryCategoryColorArgb = 0L,
                 primaryNoteLabel = ""
             )
         }
-        val cacheKey = "${entry.id}:${entry.tokensJson.hashCode()}:${entry.tokensJson.length}:${if (isTurkish) 1 else 0}:${overrides.hashCode()}:${engine.hashCode()}"
-        parsedTokensCache[cacheKey]?.let { return it }
+        val tokensHash = entry.tokensJson.hashCode()
+        val tokensLen = entry.tokensJson.length
+        val titleHash = entry.title.hashCode()
+        val epoch = parsedCacheEpoch.get()
+        synchronized(parsedTokensCacheLock) {
+            val cached = parsedTokensCache[entry.id]
+            if (cached != null &&
+                cached.tokensHash == tokensHash &&
+                cached.tokensLen == tokensLen &&
+                cached.titleHash == titleHash &&
+                cached.epoch == epoch
+            ) {
+                return cached.parsed
+            }
+        }
         val decoded = BackupJsonCodec.decodeTokens(entry.tokensJson)
         val formatted = ArrayList<FormattedHistoryToken>(decoded.size)
         var hasLabel = false
@@ -787,6 +849,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         var bestPrimaryLabel = ""
         val details = StringBuilder()
         val preview = StringBuilder()
+        val searchBlob = StringBuilder()
         for (idx in decoded.indices) {
             when (val tok = decoded[idx]) {
                 is ExprToken.NumberToken -> {
@@ -810,6 +873,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                             bestPrimaryCat = catMeta
                             bestPrimaryLabel = tok.label.trim()
                         }
+                        searchBlob.append(' ').append(catMeta.nameTr).append(' ').append(catMeta.nameEn)
+                    }
+                    if (tok.label.isNotBlank()) {
+                        searchBlob.append(' ').append(tok.label)
+                    }
+                    if (tok.detailNote.isNotBlank()) {
+                        searchBlob.append(' ').append(tok.detailNote)
+                    }
+                    if (tok.rawValue.isNotBlank()) {
+                        searchBlob.append(' ').append(tok.rawValue)
                     }
                     formatted.add(
                         FormattedHistoryToken.NumberItem(
@@ -869,6 +942,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             if (titleCat != null) {
                 bestPrimaryCat = titleCat
                 bestPrimaryLabel = entry.title.trim()
+                searchBlob.append(' ').append(titleCat.nameTr).append(' ').append(titleCat.nameEn)
             }
         }
         val built = ParsedHistoryCacheEntry(
@@ -876,15 +950,21 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             hasAnyTokenLabel = hasLabel,
             detailNotesLine = details.toString(),
             deletedPreviewLine = if (preview.isNotEmpty()) preview.toString() else entry.expressionPreview,
+            extraSearchBlob = searchBlob.toString(),
             primaryCategoryId = bestPrimaryCat?.id.orEmpty(),
             primaryCategoryEmoji = bestPrimaryCat?.emoji.orEmpty(),
             primaryCategoryColorArgb = bestPrimaryCat?.colorArgb ?: 0L,
             primaryNoteLabel = bestPrimaryLabel
         )
-        if (parsedTokensCache.size > 1024) {
-            parsedTokensCache.clear()
+        synchronized(parsedTokensCacheLock) {
+            parsedTokensCache[entry.id] = CachedParsedRecord(
+                tokensHash = tokensHash,
+                tokensLen = tokensLen,
+                titleHash = titleHash,
+                epoch = epoch,
+                parsed = built
+            )
         }
-        parsedTokensCache[cacheKey] = built
         return built
     }
 
@@ -937,22 +1017,45 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     val historyCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
         combine(
             historyEntries,
+            _historyVisibleLimit,
             entryGroupNamesMap,
             _isTurkishFlow,
             _categorizerEngine,
             userCategoryOverridesFlow
-        ) { entries, groupMap, isTr, engine, overrides ->
-            ImmutableListBox(
-                entries.map { entry ->
-                    buildHistoryCardModel(entry, groupMap[entry.uuid].orEmpty(), isTr, engine, overrides)
-                }
-            )
+        ) { args ->
+            @Suppress("UNCHECKED_CAST")
+            val entries = args[0] as List<HistoryEntity>
+            val limit = args[1] as Int
+            @Suppress("UNCHECKED_CAST")
+            val groupMap = args[2] as Map<String, List<String>>
+            val isTr = args[3] as Boolean
+            val engine = args[4] as NoteCategorizerEngine
+            @Suppress("UNCHECKED_CAST")
+            val overrides = args[5] as Map<String, String>
+            val windowSize = minOf(entries.size, limit)
+            val result = ArrayList<HistoryCardUiModel>(windowSize)
+            for (i in 0 until windowSize) {
+                val entry = entries[i]
+                result.add(buildHistoryCardModel(entry, groupMap[entry.uuid].orEmpty(), isTr, engine, overrides))
+            }
+            ImmutableListBox(result)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
                 initialValue = ImmutableListBox()
+            )
+
+    val hasMoreHistoryEntries: StateFlow<Boolean> =
+        combine(historyEntries, _historyVisibleLimit) { entries, limit ->
+            entries.size > limit
+        }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
             )
 
     val selectedGroupCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
@@ -1051,11 +1154,15 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     val deletedHistoryCardModels: StateFlow<ImmutableListBox<DeletedHistoryCardUiModel>> =
         combine(
             repository.deletedHistory,
+            _deletedVisibleLimit,
             _isTurkishFlow
-        ) { entries, isTr ->
-            ImmutableListBox(
-                entries.map { entry -> buildDeletedCardModel(entry, isTr) }
-            )
+        ) { entries, limit, isTr ->
+            val windowSize = minOf(entries.size, limit)
+            val result = ArrayList<DeletedHistoryCardUiModel>(windowSize)
+            for (i in 0 until windowSize) {
+                result.add(buildDeletedCardModel(entries[i], isTr))
+            }
+            ImmutableListBox(result)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(
@@ -1064,9 +1171,19 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialValue = ImmutableListBox()
             )
 
+    val hasMoreDeletedEntries: StateFlow<Boolean> =
+        combine(repository.deletedHistoryCount, _deletedVisibleLimit) { totalCount, limit ->
+            totalCount > limit
+        }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
+            )
+
     val deletedHistoryCount: StateFlow<Int> =
-        repository.deletedHistory
-            .map { it.size }
+        repository.deletedHistoryCount
             .distinctUntilChanged()
             .stateIn(
                 scope = viewModelScope,
@@ -1108,13 +1225,13 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         viewModelScope.launch(Dispatchers.Default) {
             val loaded = NoteCategorizerLoader.loadFromAssets(getApplication<Application>())
             _categorizerEngine.value = loaded
-            parsedTokensCache.clear()
+            invalidateParsedHistoryCache()
             refreshActiveTokenCategories(loaded, userCategoryOverridesFlow.value, _isTurkishFlow.value)
         }
         // Keep active LCD token categories synchronized whenever learned overrides change
         viewModelScope.launch(Dispatchers.Default) {
             userCategoryOverridesFlow.collectLatest { overrides ->
-                parsedTokensCache.clear()
+                invalidateParsedHistoryCache()
                 refreshActiveTokenCategories(_categorizerEngine.value, overrides, _isTurkishFlow.value)
             }
         }
@@ -1142,15 +1259,23 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 if (payload.entries.isEmpty() && payload.labels.isEmpty() && payload.groups.isEmpty()) {
                     return@collectLatest
                 }
-                delay(450L)
-                val result = withContext(Dispatchers.IO) {
-                    val readableText = HistoryTextCodec.encodeLedgerText(
+                val totalCount = payload.entries.size
+                val adaptiveDelayMs = when {
+                    totalCount > 1000 -> 1500L
+                    totalCount > 200 -> 900L
+                    else -> 450L
+                }
+                delay(adaptiveDelayMs)
+                val readableText = withContext(Dispatchers.Default) {
+                    HistoryTextCodec.encodeLedgerText(
                         entries = payload.entries,
                         labels = payload.labels,
                         isTurkish = isAppTurkish(),
                         groups = payload.groups,
                         groupItems = payload.groupItems
                     )
+                }
+                val result = withContext(Dispatchers.IO) {
                     documentsSyncManager.syncLedgerText(readableText)
                 }
                 when (result) {
@@ -1301,37 +1426,10 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         ) {
             return true
         }
-        val engine = _categorizerEngine.value
-        val overrides = userCategoryOverridesFlow.value
-        val isTr = _isTurkishFlow.value
         if (item.category == HistoryCategory.CALC && item.tokensJson.length > 2) {
-            val tokens = BackupJsonCodec.decodeTokens(item.tokensJson)
-            for (token in tokens) {
-                if (token is ExprToken.NumberToken) {
-                    if (token.label.contains(query, ignoreCase = true) ||
-                        token.detailNote.contains(query, ignoreCase = true) ||
-                        token.rawValue.contains(query, ignoreCase = true)
-                    ) {
-                        return true
-                    }
-                    if (token.label.isNotBlank()) {
-                        val cat = resolveCategoryForLabel(
-                            rawLabel = token.label,
-                            savedCategoryId = token.categoryId,
-                            isUserOverridden = token.isUserOverridden,
-                            engine = engine,
-                            overrides = overrides,
-                            isTurkish = isTr
-                        )?.category
-                        if (cat != null && (
-                                cat.nameTr.contains(query, ignoreCase = true) ||
-                                    cat.nameEn.contains(query, ignoreCase = true)
-                                )
-                        ) {
-                            return true
-                        }
-                    }
-                }
+            val parsed = getOrParseHistoryCache(item)
+            if (parsed.extraSearchBlob.contains(query, ignoreCase = true)) {
+                return true
             }
         }
         return false
@@ -1450,15 +1548,16 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     memberUuids.add(entry.uuid)
                 }
             }
-            if (dateFilter.isActive) {
-                val hasDateMatch = members.any { dateFilter.matchesTimestamp(it.createdAtMillis) } ||
-                    (members.isEmpty() && dateFilter.matchesTimestamp(group.createdAtMillis))
+            val cal = if (dateFilter.isActive) Calendar.getInstance() else null
+            if (dateFilter.isActive && cal != null) {
+                val hasDateMatch = members.any { dateFilter.matchesTimestamp(it.createdAtMillis, cal) } ||
+                    (members.isEmpty() && dateFilter.matchesTimestamp(group.createdAtMillis, cal))
                 if (!hasDateMatch) continue
             }
             if (query.isNotEmpty()) {
                 val groupMatches = group.name.contains(query, ignoreCase = true) ||
                     members.any {
-                        (!dateFilter.isActive || dateFilter.matchesTimestamp(it.createdAtMillis)) &&
+                        (!dateFilter.isActive || cal == null || dateFilter.matchesTimestamp(it.createdAtMillis, cal)) &&
                             matchesHistorySearch(it, query)
                     }
                 if (!groupMatches) continue
@@ -1671,6 +1770,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun openDeletedHistory() {
+        _deletedVisibleLimit.value = DELETED_PAGE_SIZE
         _uiState.update {
             it.copy(
                 showDeletedHistory = true,
@@ -2570,7 +2670,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val changedLang = _isTurkishFlow.value != isTurkish
         _isTurkishFlow.value = isTurkish
         if (changedLang) {
-            parsedTokensCache.clear()
+            invalidateParsedHistoryCache()
             refreshActiveTokenCategories(_categorizerEngine.value, userCategoryOverridesFlow.value, isTurkish)
         }
         _uiState.update { state ->
@@ -2878,7 +2978,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
 
-        parsedTokensCache.clear()
+        invalidateParsedHistoryCache()
         val learnedName = category.displayName(isAppTurkish())
         showBanner(appStr(R.string.status_category_learned, category.emoji, learnedName))
 
@@ -2894,7 +2994,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun resetLearnedCategories() {
-        parsedTokensCache.clear()
+        invalidateParsedHistoryCache()
         viewModelScope.launch(Dispatchers.IO) {
             repository.resetUserCategoryOverrides()
         }
@@ -3065,14 +3165,17 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun updateHistorySearch(query: String) {
+        _historyVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(historySearchQuery = query) }
     }
 
     fun updateHistoryDateFilter(filter: HistoryDateFilter) {
+        _historyVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(historyDateFilter = filter) }
     }
 
     fun clearHistoryDateFilter() {
+        _historyVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(historyDateFilter = HistoryDateFilter()) }
     }
 
@@ -3121,6 +3224,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     companion object {
+        private const val PARSED_CACHE_MAX_SIZE = 4096
+        private const val HISTORY_PAGE_SIZE = 120
+        private const val DELETED_PAGE_SIZE = 100
         private val WHITESPACE_REGEX = Regex("\\s+")
         private val LABEL_SUM_MC = MathContext(64, RoundingMode.HALF_UP)
         private val CardDateFormatTr = ThreadLocal.withInitial {

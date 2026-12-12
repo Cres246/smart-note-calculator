@@ -44,6 +44,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudDownload
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -126,11 +127,11 @@ import kotlinx.coroutines.launch
 import java.util.Calendar
 import kotlin.math.roundToInt
 
-// Two-layer feathered bright-white ruled notebook cards: luminous crisp white concentrated
-// through the card center, tapering softly toward the edges and dissolving deeply near the
-// corners & ruled lines so the notebook's blue ruled lines stay prominently visible.
-private val WhiterCardOuterTint = Color(0xBDFFFFFF)
-private val WhiterCardCoreTint = Color(0xFAFFFFFF)
+// Two-layer feathered bright-white ruled notebook cards: balanced crisp white concentrated
+// through the card center with gentle paper translucency, tapering softly toward the edges
+// and dissolving deeply near the corners & ruled lines so the blue lines stay prominent.
+private val WhiterCardOuterTint = Color(0xAAFFFFFF)
+private val WhiterCardCoreTint = Color(0xE2FFFFFF)
 private val PaperTabWash = Color(0x38FFFFFF)
 private val PaperTabHairline = Color(0x4A6D665B)
 private val LedgerRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.44f)
@@ -145,7 +146,7 @@ private val NoFontPadding = PlatformTextStyle(includeFontPadding = false)
 
 private val HeaderTitleStyle = TextStyle(
     fontFamily = EditorialFontFamily,
-    fontSize = 23.sp,
+    fontSize = 21.5.sp,
     fontWeight = FontWeight.Bold,
     letterSpacing = (-0.35).sp,
     color = FountainPenBlue,
@@ -161,21 +162,28 @@ private val AutoSaveNoticeStyle = TextStyle(
 )
 private val CompactHeaderBtnStyleBlue = TextStyle(
     fontFamily = PlusJakartaFontFamily,
-    fontSize = 11.sp,
+    fontSize = 10.5.sp,
     fontWeight = FontWeight.SemiBold,
     color = FountainPenBlue,
     platformStyle = NoFontPadding
 )
+private val CompactHeaderBtnStyleForest = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontSize = 10.5.sp,
+    fontWeight = FontWeight.SemiBold,
+    color = ForestInk,
+    platformStyle = NoFontPadding
+)
 private val CompactHeaderBtnStyleMuted = TextStyle(
     fontFamily = PlusJakartaFontFamily,
-    fontSize = 11.sp,
+    fontSize = 10.5.sp,
     fontWeight = FontWeight.SemiBold,
     color = GraphiteMuted,
     platformStyle = NoFontPadding
 )
 private val CompactHeaderBtnStyleTerracotta = TextStyle(
     fontFamily = PlusJakartaFontFamily,
-    fontSize = 11.sp,
+    fontSize = 10.5.sp,
     fontWeight = FontWeight.SemiBold,
     color = TerracottaAccent,
     platformStyle = NoFontPadding
@@ -387,6 +395,8 @@ fun HistoryNotebookSurface(
     onImportBackup: (() -> Unit)? = null,
     onReturnToCalculator: () -> Unit,
     isHistoryActive: Boolean = true,
+    hasMoreEntries: Boolean = false,
+    onLoadMoreEntries: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     categoriesListState: LazyListState = rememberLazyListState(),
     categoryDetailListState: LazyListState = rememberLazyListState(),
@@ -444,6 +454,24 @@ fun HistoryNotebookSurface(
             if (groupDetailListState.firstVisibleItemIndex != 0 || groupDetailListState.firstVisibleItemScrollOffset != 0) {
                 groupDetailListState.scrollToItem(0, 0)
             }
+        }
+    }
+
+    // Seamlessly expand progressive history window as the user scrolls toward older entries
+    // so even 10,000+ accumulated records stay locked at 120Hz with instant opening.
+    val shouldLoadMoreEntries by remember(hasMoreEntries, entries.size, listState) {
+        derivedStateOf {
+            if (!hasMoreEntries || entries.isEmpty()) {
+                false
+            } else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (entries.size - 24).coerceAtLeast(0)
+            }
+        }
+    }
+    LaunchedEffect(shouldLoadMoreEntries, entries.size) {
+        if (shouldLoadMoreEntries) {
+            onLoadMoreEntries()
         }
     }
 
@@ -566,39 +594,130 @@ fun HistoryNotebookSurface(
                     .fillMaxSize()
                     .padding(start = lineDp + 6.dp, end = 14.dp)
             ) {
-                // Header block: exact 3 lines tall (lines 0..3).
-                // Left: `Hesap Defteri` resting cleanly on Line 2 + `Otomatik kayıt...` on Line 2..3.
-                // Right: `Yedek Al` (Line 1..2) and `Silinenler` (Line 2..3) shifted 1 full line down!
-                Row(
+                // Header block: exact 3 lines tall (lines 0..3), cleanly aligned to the 24dp ledger grid.
+                // Lines 0..2: `Hesap Defteri` on left + side-by-side `Yedek Al` & `Yedek Yükle` pills on right.
+                // Line 2..3: `Otomatik kayıt...` across full available width on left + `Silinenler` flush-right.
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(threeLinesDp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
+                        .height(threeLinesDp)
                 ) {
-                    Column(
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                            .fillMaxWidth()
+                            .height(twoLinesDp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Box(
+                        Text(
+                            text = stringResource(id = R.string.history_title),
+                            style = HeaderTitleStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(twoLinesDp),
-                            contentAlignment = Alignment.BottomStart
+                                .weight(1f)
+                                .padding(bottom = 2.dp, end = 6.dp)
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.Bottom
                         ) {
-                            Text(
-                                text = stringResource(id = R.string.history_title),
-                                style = HeaderTitleStyle,
-                                maxLines = 1,
-                                modifier = Modifier.padding(bottom = 2.dp)
-                            )
+                            // `Yedek Al` (Save readable backup copy)
+                            Box(
+                                modifier = Modifier
+                                    .height(lineDp)
+                                    .padding(top = 2.dp, bottom = 1.dp)
+                                    .clip(SmallTabShape)
+                                    .background(PaperTabWash)
+                                    .border(0.75.dp, PaperTabHairline, SmallTabShape)
+                                    .drawBehind {
+                                        drawLine(
+                                            color = FountainPenBlue.copy(alpha = 0.46f),
+                                            start = Offset(4.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                            end = Offset(size.width - 4.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                            strokeWidth = 1.15.dp.toPx(),
+                                            cap = StrokeCap.Round
+                                        )
+                                    }
+                                    .clickable(onClick = onExportBackup)
+                                    .padding(horizontal = 6.5.dp)
+                                    .testTag("history_export_backup_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CloudDownload,
+                                        contentDescription = stringResource(id = R.string.history_tool_export),
+                                        tint = FountainPenBlue.copy(alpha = 0.88f),
+                                        modifier = Modifier.size(11.5.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(3.5.dp))
+                                    Text(
+                                        text = stringResource(id = R.string.history_tool_export),
+                                        style = CompactHeaderBtnStyleBlue,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            // `Yedek Yükle` (Opens directly inside Documents/ to restore backup)
+                            if (onImportBackup != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .height(lineDp)
+                                        .padding(top = 2.dp, bottom = 1.dp)
+                                        .clip(SmallTabShape)
+                                        .background(PaperTabWash)
+                                        .border(0.75.dp, PaperTabHairline, SmallTabShape)
+                                        .drawBehind {
+                                            drawLine(
+                                                color = ForestInk.copy(alpha = 0.46f),
+                                                start = Offset(4.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                                end = Offset(size.width - 4.dp.toPx(), size.height - 0.8.dp.toPx()),
+                                                strokeWidth = 1.15.dp.toPx(),
+                                                cap = StrokeCap.Round
+                                            )
+                                        }
+                                        .clickable(onClick = onImportBackup)
+                                        .padding(horizontal = 6.5.dp)
+                                        .testTag("history_import_backup_button"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.CloudUpload,
+                                            contentDescription = stringResource(id = R.string.history_tool_import),
+                                            tint = ForestInk.copy(alpha = 0.88f),
+                                            modifier = Modifier.size(11.5.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(3.5.dp))
+                                        Text(
+                                            text = stringResource(id = R.string.history_tool_import),
+                                            style = CompactHeaderBtnStyleForest,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
                         }
+                    }
+
+                    // Line 2..3: Auto-save status on left + `Silinenler` flush-right
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(lineDp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Bottom
+                    ) {
                         Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(lineDp)
-                                .padding(bottom = 2.5.dp)
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .padding(bottom = 2.5.dp, end = 8.dp)
                                 .testTag("history_autosave_notice"),
                             verticalAlignment = Alignment.Bottom
                         ) {
@@ -618,63 +737,9 @@ fun HistoryNotebookSurface(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                    }
 
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    Column(
-                        modifier = Modifier
-                            .width(IntrinsicSize.Max)
-                            .fillMaxHeight(),
-                        horizontalAlignment = Alignment.End
-                    ) {
-                        // Line 0..1 spacer: shifts `Yedek Al` and `Silinenler` down by exactly 1 line
-                        Spacer(modifier = Modifier.height(lineDp))
-
-                        // Line 1..2: `Yedek Al` stacked directly above `Silinenler`
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(lineDp)
-                                .padding(top = 2.dp, bottom = 1.dp)
-                                .clip(SmallTabShape)
-                                .background(PaperTabWash)
-                                .border(0.75.dp, PaperTabHairline, SmallTabShape)
-                                .drawBehind {
-                                    drawLine(
-                                        color = FountainPenBlue.copy(alpha = 0.46f),
-                                        start = Offset(4.dp.toPx(), size.height - 0.8.dp.toPx()),
-                                        end = Offset(size.width - 4.dp.toPx(), size.height - 0.8.dp.toPx()),
-                                        strokeWidth = 1.2.dp.toPx(),
-                                        cap = StrokeCap.Round
-                                    )
-                                }
-                                .clickable(onClick = onExportBackup)
-                                .padding(horizontal = 8.dp)
-                                .testTag("history_export_backup_button"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CloudDownload,
-                                    contentDescription = stringResource(id = R.string.history_tool_export),
-                                    tint = FountainPenBlue.copy(alpha = 0.88f),
-                                    modifier = Modifier.size(12.5.dp)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = stringResource(id = R.string.history_tool_export),
-                                    style = CompactHeaderBtnStyleBlue,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
-
-                        // Line 2..3: `Silinenler` immediately below `Yedek Al`
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
                                 .height(lineDp)
                                 .padding(top = 1.dp)
                                 .clip(SmallTabShape)
@@ -689,7 +754,7 @@ fun HistoryNotebookSurface(
                                     shape = SmallTabShape
                                 )
                                 .clickable(onClick = onOpenDeletedHistory)
-                                .padding(horizontal = 8.dp)
+                                .padding(horizontal = 7.dp)
                                 .testTag("history_deleted_menu_button"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -698,9 +763,9 @@ fun HistoryNotebookSurface(
                                     imageVector = Icons.Outlined.RestoreFromTrash,
                                     contentDescription = stringResource(id = R.string.cd_deleted_notes_menu),
                                     tint = if (deletedCount > 0) TerracottaAccent else GraphiteMuted,
-                                    modifier = Modifier.size(12.5.dp)
+                                    modifier = Modifier.size(11.5.dp)
                                 )
-                                Spacer(modifier = Modifier.width(4.dp))
+                                Spacer(modifier = Modifier.width(3.5.dp))
                                 Text(
                                     text = if (deletedCount > 0) {
                                         stringResource(id = R.string.history_deleted_button_count, deletedCount)
@@ -1230,7 +1295,7 @@ fun HistoryNotebookSurface(
                                     items(
                                         items = selectedAutoCategoryEntries,
                                         key = { it.entry.id },
-                                        contentType = { "category_detail_card" }
+                                        contentType = { if (it.hasAnyTokenLabel) "cat_card_labeled" else "cat_card_plain" }
                                     ) { model ->
                                         LedgerHistoryCard(
                                             model = model,
@@ -1324,7 +1389,7 @@ fun HistoryNotebookSurface(
                                     items(
                                         items = selectedGroupEntries,
                                         key = { it.entry.id },
-                                        contentType = { "group_detail_card" }
+                                        contentType = { if (it.hasAnyTokenLabel) "grp_card_labeled" else "grp_card_plain" }
                                     ) { model ->
                                         LedgerHistoryCard(
                                             model = model,
@@ -1380,7 +1445,7 @@ fun HistoryNotebookSurface(
                                     items(
                                         items = entries,
                                         key = { it.entry.id },
-                                        contentType = { "history_card" }
+                                        contentType = { if (it.hasAnyTokenLabel) "history_card_labeled" else "history_card_plain" }
                                     ) { model ->
                                         LedgerHistoryCard(
                                             model = model,
@@ -1692,13 +1757,13 @@ private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWith
         maskFilter = BlurMaskFilter(10.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
     }
 
-    // Inner bright core: boosts whiteness strongly through the middle where text sits while staying well back from corners/lines
-    val coreInsetX = 9.5.dp.toPx()
-    val coreInsetY = 7.2.dp.toPx()
+    // Inner bright core: clean soft white center with gentle translucency so the notebook grain breathes through
+    val coreInsetX = 10.dp.toPx()
+    val coreInsetY = 7.5.dp.toPx()
     val coreCornerPx = 16.dp.toPx()
     val coreWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
         color = WhiterCardCoreTint.toArgb()
-        maskFilter = BlurMaskFilter(8.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+        maskFilter = BlurMaskFilter(9.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
     }
 
     // Feathered horizontal blue rule overlay keeping lines crisp across the bright white center
@@ -1706,8 +1771,8 @@ private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWith
     val cardRuleBrush = Brush.horizontalGradient(
         colorStops = arrayOf(
             0.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f),
-            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.49f),
-            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.49f),
+            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.47f),
+            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.47f),
             1.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f)
         )
     )
@@ -2376,20 +2441,20 @@ private fun LedgerHistoryCard(
             }
 
             // Calculation-detail notes row: revealed persistently on unified 150ms long-press
-            // until returning to the calculator and reopening History.
+            // until returning to the calculator and reopening History; wraps completely with zero ellipsis.
             if (isDetailExpanded && model.detailNotesLine.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(lineDp)
-                        .padding(bottom = 2.dp),
-                    contentAlignment = Alignment.BottomStart
+                        .snapHeightToLineGridTop(linePx),
+                    contentAlignment = Alignment.TopStart
                 ) {
                     Text(
                         text = model.detailNotesLine,
-                        style = TokenDetailNoteTextStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        style = TokenDetailNoteTextStyle.copy(lineHeight = lineSp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 5.dp, bottom = 2.dp)
                     )
                 }
             }

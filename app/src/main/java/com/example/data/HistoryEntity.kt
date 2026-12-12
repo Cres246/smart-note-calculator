@@ -21,7 +21,17 @@ object HistoryCategory {
 @Immutable
 @Entity(
     tableName = "calculation_history",
-    indices = [Index(value = ["uuid"], unique = true)]
+    indices = [
+        Index(value = ["uuid"], unique = true),
+        Index(
+            name = "index_calculation_history_deletedAtMillis_createdAtMillis_id",
+            value = ["deletedAtMillis", "createdAtMillis", "id"]
+        ),
+        Index(
+            name = "index_calculation_history_createdAtMillis_id",
+            value = ["createdAtMillis", "id"]
+        )
+    ]
 )
 data class HistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

@@ -21,6 +21,12 @@ interface HistoryDao {
     @Query("SELECT * FROM calculation_history WHERE deletedAtMillis IS NOT NULL ORDER BY deletedAtMillis DESC, id DESC")
     fun getDeletedHistory(): Flow<List<HistoryEntity>>
 
+    @Query("SELECT COUNT(*) FROM calculation_history WHERE deletedAtMillis IS NOT NULL")
+    fun getDeletedHistoryCount(): Flow<Int>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM calculation_history LIMIT 1)")
+    suspend fun hasAnyHistory(): Boolean
+
     @Query("SELECT * FROM calculation_history ORDER BY createdAtMillis DESC, id DESC")
     suspend fun getAllHistorySnapshot(): List<HistoryEntity>
 
