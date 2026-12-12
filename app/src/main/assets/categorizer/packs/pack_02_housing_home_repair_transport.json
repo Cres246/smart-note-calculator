@@ -304,7 +304,7 @@
           "ehliyet yenileme", "lpg tüpü", "lpg tankı", "lpg montajı", "lpg ayarı", "motosiklet kaskı", 
           "motor kaskı", "motor eldiveni", "motor montu", "araba taksiti", "araç kredisi", "taşıt kredisi",
           "yol parası", "yol ücreti", "yol masrafı", "yol gideri", "yol harcaması", "yol bileti",
-          "gidiş geliş", "gidiş dönüş"
+          "gidiş geliş"
         ],
         "en": [
           "gas station", "fuel refill", "fill up", "full tank", "ev charging", "ev charger", "fast charging", 
@@ -334,7 +334,7 @@
           "auto registration", "license plate", "plate renewal", "driver license", "drivers license", 
           "driving school", "driving lessons", "driving test", "motorcycle helmet", "bike repair", 
           "car parts", "auto parts", "commute cost", "commute fare", "travel fare", "transit fare",
-          "road expense", "round trip"
+          "road expense"
         ]
       },
       "prefix": {
