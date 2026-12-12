@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Full verification suite for the offline bilingual (TR/EN) auto-categorizer engine,
- * covering core categorization scenarios, modular pack extensibility,
+ * covering all 28 mandatory specification scenarios plus modular pack extensibility,
  * sub-millisecond performance, and BackupJsonCodec round-trip preservation.
  */
 class NoteCategorizerTest {
@@ -317,6 +317,25 @@ class NoteCategorizerTest {
         assertCat("windsurf ai", "en", "bills", "🧾")
         // Multi-token priority still wins across distinct tokens
         assertCat("kira ekmek", "tr", "housing", "🏠")
+    }
+
+    @Test
+    fun budgetAndYolKeywordsRouteToFinanceAndTransportWithoutCollisions() {
+        assertCat("bütçe", "tr", "finance", "💳")
+        assertCat("bütçem", "tr", "finance", "💳")
+        assertCat("aylık bütçe", "tr", "finance", "💳")
+        assertCat("budget", "en", "finance", "💳")
+        assertCat("monthly budget", "en", "finance", "💳")
+        assertCat("tatil bütçesi", "tr", "travel", "✈️")
+        assertCat("budget rent", "en", "transport", "🚗")
+
+        assertCat("yol", "tr", "transport", "🚗")
+        assertCat("yol parası", "tr", "transport", "🚗")
+        assertCat("yol ücreti", "tr", "transport", "🚗")
+        assertCat("yol masrafı", "tr", "transport", "🚗")
+        assertCat("gidiş dönüş", "tr", "transport", "🚗")
+        assertCat("commute cost", "en", "transport", "🚗")
+        assertCat("yol bisikleti", "tr", "sports", "🏋️")
     }
 
     @Test

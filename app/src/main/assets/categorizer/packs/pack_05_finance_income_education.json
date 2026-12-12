@@ -31,7 +31,9 @@
           "ata altını", "reşat altını", "has altın", "külçe altın", "altın alımı", "gram gümüş", 
           "külçe gümüş", "gümüş alımı", "gümüş yatırım", "kripto para", "kripto alımı", "bitcoin alımı", 
           "soğuk cüzdan", "hayat sigortası", "ferdi kaza sigortası", "işyeri sigortası", "sigorta primi", 
-          "sigorta poliçesi", "poliçe yenileme", "kasa kirası", "kiralık kasa", "nafaka ödemesi"
+          "sigorta poliçesi", "poliçe yenileme", "kasa kirası", "kiralık kasa", "nafaka ödemesi",
+          "aylık bütçe", "haftalık bütçe", "günlük bütçe", "ev bütçesi", "aile bütçesi",
+          "bütçe planı", "kalan bütçe", "genel bütçe"
         ],
         "en": [
           "credit card", "credit card bill", "credit card payment", "card payment", "card bill", "card fee", 
@@ -57,7 +59,8 @@
           "life insurance", "term life", "whole life", "umbrella insurance", "disability insurance", 
           "business insurance", "insurance premium", "insurance policy", "safe deposit box", "child support", 
           "alimony payment", "debt collection", "wage garnishment", "bail bond", "amex bill", "visa bill", 
-          "mastercard bill"
+          "mastercard bill", "monthly budget", "weekly budget", "daily budget", "home budget",
+          "family budget", "budget plan", "remaining budget", "personal budget"
         ]
       },
       "prefix": {
@@ -66,7 +69,7 @@
           "birikim", "yatırım", "borsa", "hisse", "eurobond", "tahvil", "döviz", "dolar", "sterlin", 
           "kripto", "bitcoin", "ethereum", "altcoin", "kuyumcu", "muhasebe", "maliye", "avukat", "noter", 
           "vekalet", "icra", "haciz", "senet", "kefil", "gümrük", "stopaj", "sigorta", "poliçe", "veresiye", 
-          "komisyon", "finans", "finansman", "arabulucu", "mahkeme", "dava", "defterdarlık", "bilanço"
+          "komisyon", "finans", "finansman", "arabulucu", "mahkeme", "dava", "defterdarlık", "bilanço", "bütçe"
         ],
         "en": [
           "bank", "banking", "loan", "debt", "credit", "installment", "instalment", "repayment", "payoff", 
@@ -76,7 +79,7 @@
           "accounting", "bookkeeping", "bookkeeper", "attorney", "lawyer", "legal", "lawsuit", "notary", 
           "notarization", "probate", "customs", "tariff", "alimony", "garnishment", "finance", "financial", 
           "fiduciary", "taxation", "taxpayer", "bankruptcy", "insolvency", "escrow", "collateral", 
-          "arbitration", "litigation", "mediation", "actuary", "underwriting", "ledger"
+          "arbitration", "litigation", "mediation", "actuary", "underwriting", "ledger", "budget"
         ]
       },
       "exact": {

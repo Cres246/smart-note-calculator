@@ -302,7 +302,9 @@
           "motorlu taşıtlar vergisi", "mtv ödemesi", "araç vergisi", "araç satışı", "araç devri", 
           "noter devri", "plaka basım", "ruhsat yenileme", "sürücü kursu", "ehliyet harcı", 
           "ehliyet yenileme", "lpg tüpü", "lpg tankı", "lpg montajı", "lpg ayarı", "motosiklet kaskı", 
-          "motor kaskı", "motor eldiveni", "motor montu", "araba taksiti", "araç kredisi", "taşıt kredisi"
+          "motor kaskı", "motor eldiveni", "motor montu", "araba taksiti", "araç kredisi", "taşıt kredisi",
+          "yol parası", "yol ücreti", "yol masrafı", "yol gideri", "yol harcaması", "yol bileti",
+          "gidiş geliş", "gidiş dönüş"
         ],
         "en": [
           "gas station", "fuel refill", "fill up", "full tank", "ev charging", "ev charger", "fast charging", 
@@ -331,7 +333,8 @@
           "comprehensive insurance", "road tax", "vehicle tax", "car registration", "vehicle registration", 
           "auto registration", "license plate", "plate renewal", "driver license", "drivers license", 
           "driving school", "driving lessons", "driving test", "motorcycle helmet", "bike repair", 
-          "car parts", "auto parts"
+          "car parts", "auto parts", "commute cost", "commute fare", "travel fare", "transit fare",
+          "road expense", "round trip"
         ]
       },
       "prefix": {
@@ -358,7 +361,7 @@
       "exact": {
         "tr": [
           "gaz", "gazı", "lpg", "hgs", "ogs", "mtv", "vale", "akü", "aküsü", "tren", "treni", "oto", "araç", 
-          "aracı", "rot", "şaft", "aks", "sibop", "kaskı", "martı"
+          "aracı", "rot", "şaft", "aks", "sibop", "kaskı", "martı", "yol", "yola", "yolda", "yoldan"
         ],
         "en": [
           "gas", "car", "cars", "bus", "buses", "cab", "cabs", "suv", "suvs", "van", "train", "trains", 
