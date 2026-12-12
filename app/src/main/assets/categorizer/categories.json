@@ -1,0 +1,195 @@
+{
+  "version": "1.1",
+  "categories": [
+    {
+      "id": "income",
+      "emoji": "💰",
+      "name": {
+        "tr": "Gelir & Maaş",
+        "en": "Income & Salary"
+      },
+      "color": "#2E7D32",
+      "priority": 95
+    },
+    {
+      "id": "bills",
+      "emoji": "🧾",
+      "name": {
+        "tr": "Faturalar & Abonelik",
+        "en": "Bills & Utilities"
+      },
+      "color": "#F57C00",
+      "priority": 95
+    },
+    {
+      "id": "housing",
+      "emoji": "🏠",
+      "name": {
+        "tr": "Ev & Kira",
+        "en": "Housing & Rent"
+      },
+      "color": "#5D4037",
+      "priority": 90
+    },
+    {
+      "id": "finance",
+      "emoji": "💳",
+      "name": {
+        "tr": "Banka, Borç & Vergi",
+        "en": "Finance, Debt & Tax"
+      },
+      "color": "#37474F",
+      "priority": 90
+    },
+    {
+      "id": "health",
+      "emoji": "💊",
+      "name": {
+        "tr": "Sağlık & Eczane",
+        "en": "Health & Medical"
+      },
+      "color": "#D32F2F",
+      "priority": 85
+    },
+    {
+      "id": "travel",
+      "emoji": "✈️",
+      "name": {
+        "tr": "Tatil & Seyahat",
+        "en": "Travel & Vacation"
+      },
+      "color": "#0288D1",
+      "priority": 85
+    },
+    {
+      "id": "transport",
+      "emoji": "🚗",
+      "name": {
+        "tr": "Ulaşım & Araç",
+        "en": "Transport & Auto"
+      },
+      "color": "#1976D2",
+      "priority": 80
+    },
+    {
+      "id": "education",
+      "emoji": "📚",
+      "name": {
+        "tr": "Eğitim & Kırtasiye",
+        "en": "Education & Books"
+      },
+      "color": "#303F9F",
+      "priority": 80
+    },
+    {
+      "id": "pets",
+      "emoji": "🐾",
+      "name": {
+        "tr": "Evcil Hayvan",
+        "en": "Pets"
+      },
+      "color": "#8D6E63",
+      "priority": 80
+    },
+    {
+      "id": "dining",
+      "emoji": "🍔",
+      "name": {
+        "tr": "Yeme & İçme",
+        "en": "Dining & Cafe"
+      },
+      "color": "#E64A19",
+      "priority": 75
+    },
+    {
+      "id": "tech",
+      "emoji": "💻",
+      "name": {
+        "tr": "Teknoloji & Elektronik",
+        "en": "Tech & Electronics"
+      },
+      "color": "#455A64",
+      "priority": 75
+    },
+    {
+      "id": "home_repair",
+      "emoji": "🛠️",
+      "name": {
+        "tr": "Tadilat, Eşya & Bahçe",
+        "en": "Home, Repair & DIY"
+      },
+      "color": "#6D4C41",
+      "priority": 75
+    },
+    {
+      "id": "gifts_family",
+      "emoji": "🎁",
+      "name": {
+        "tr": "Hediye, Aile & Bağış",
+        "en": "Gifts, Family & Charity"
+      },
+      "color": "#C2185B",
+      "priority": 75
+    },
+    {
+      "id": "sports",
+      "emoji": "🏋️",
+      "name": {
+        "tr": "Spor & Fitness",
+        "en": "Sports & Fitness"
+      },
+      "color": "#00796B",
+      "priority": 75
+    },
+    {
+      "id": "groceries",
+      "emoji": "🛒",
+      "name": {
+        "tr": "Market & Manav",
+        "en": "Groceries"
+      },
+      "color": "#43A047",
+      "priority": 70
+    },
+    {
+      "id": "personal_care",
+      "emoji": "💄",
+      "name": {
+        "tr": "Bakım & Kozmetik",
+        "en": "Personal Care & Beauty"
+      },
+      "color": "#AD1457",
+      "priority": 70
+    },
+    {
+      "id": "entertainment",
+      "emoji": "🎬",
+      "name": {
+        "tr": "Eğlence & Hobi",
+        "en": "Entertainment & Hobbies"
+      },
+      "color": "#7B1FA2",
+      "priority": 70
+    },
+    {
+      "id": "shopping",
+      "emoji": "🛍️",
+      "name": {
+        "tr": "Giyim & Alışveriş",
+        "en": "Shopping & Apparel"
+      },
+      "color": "#E91E63",
+      "priority": 65
+    },
+    {
+      "id": "other",
+      "emoji": "📌",
+      "name": {
+        "tr": "Diğer",
+        "en": "Other"
+      },
+      "color": "#757575",
+      "priority": 0
+    }
+  ]
+}

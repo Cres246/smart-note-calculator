@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hesap Makinesi</string>
+
+    <!-- Content descriptions & navigation -->
+    <string name="cd_desk_surface">Ahşap çalışma masası arka planı</string>
+    <string name="cd_fingertip_press">Tuşa basan parmak ucu</string>
+    <string name="cd_math_notebook">Kareli matematik defteri</string>
+    <string name="cd_history_notebook">Çizgili geçmiş not defteri</string>
+    <string name="cd_backspace">Son karakteri sil</string>
+    <string name="cd_layout_smart">Akıllı düzen</string>
+    <string name="cd_layout_list">Liste düzeni</string>
+    <string name="label_layout_list">Liste</string>
+    <string name="cd_undo_clear">Silinen işlemi geri al</string>
+    <string name="cd_toggle_finger">Parmak animasyonunu aç veya kapat</string>
+    <string name="cd_label_archive">Kayıtlı isim arşivini aç</string>
+    <string name="cd_back_to_calc">Hesap makinesine dön</string>
+    <string name="cd_close">Kapat</string>
+    <string name="cd_brand_logo">Casio logosu</string>
+    <string name="chassis_chin_title">NOTLU HESAP MAKİNESİ</string>
+    <string name="cd_scroll_to_bottom">En alta in</string>
+    <string name="cd_clear_date_filter">Tarih filtresini temizle</string>
+    <string name="cd_delete_note">Notu silinenlere taşı</string>
+    <string name="cd_deleted_notes_menu">Silinen notlar menüsünü aç</string>
+    <string name="cd_restore_note">Notu geçmişe geri yükle</string>
+    <string name="cd_search_labels">İsimlerde ara</string>
+    <string name="cd_search_history">Geçmişte ara</string>
+    <string name="cd_save_note">Notu kaydet</string>
+    <string name="cd_create_group">Grup oluştur</string>
+    <string name="cd_assign_group">Gruba ekle</string>
+    <string name="cd_remove_from_group">Gruptan çıkar</string>
+    <string name="cd_delete_group">Grubu kaldır</string>
+    <string name="cd_edit_group">Grubu düzenle</string>
+
+    <!-- Keypad accessibility labels -->
+    <string name="cd_key_clear">Temizle</string>
+    <string name="cd_key_paren">Parantez</string>
+    <string name="cd_key_percent">Yüzde</string>
+    <string name="cd_key_div">Bölme</string>
+    <string name="cd_key_mul">Çarpma</string>
+    <string name="cd_key_sub">Çıkarma</string>
+    <string name="cd_key_add">Toplama</string>
+    <string name="cd_key_sign">İşaret değiştir</string>
+    <string name="cd_key_dot">Ondalık nokta</string>
+    <string name="cd_key_equals">Eşittir</string>
+    <string name="cd_key_0">Sıfır</string>
+    <string name="cd_key_1">Bir</string>
+    <string name="cd_key_2">İki</string>
+    <string name="cd_key_3">Üç</string>
+    <string name="cd_key_4">Dört</string>
+    <string name="cd_key_5">Beş</string>
+    <string name="cd_key_6">Altı</string>
+    <string name="cd_key_7">Yedi</string>
+    <string name="cd_key_8">Sekiz</string>
+    <string name="cd_key_9">Dokuz</string>
+
+    <!-- LCD Display & Number Note Editor -->
+    <string name="lcd_empty_hint">Sayı yazın · Not eklemek için sayıya uzun basın</string>
+    <string name="lcd_discover_hint">İpucu: İmleç için sayı/işarete dokunun · Not için uzun basın</string>
+    <string name="lcd_badge_noted">Notlu</string>
+    <string name="lcd_item_hold_hint">Kalem %1$d (not için uzun bas)</string>
+    <string name="note_untitled_number">İsimsiz Sayı</string>
+    <string name="note_no_detail_placeholder">Henüz detaylı açıklama eklenmemiş. Düzenlemek için sayıya uzun basın.</string>
+    <string name="note_editor_title">Sayı Notu · %1$s</string>
+    <string name="note_label_placeholder">Üst başlık (örn: Kira, Market, Elektrik...)</string>
+    <string name="note_detail_placeholder">Detaylı bilgi (isteğe bağlı, dokununca açılır)</string>
+
+    <!-- Math & Desk Calculator Errors -->
+    <string name="error_divide_by_zero">Sıfıra bölünemez</string>
+    <string name="error_invalid_expression">Geçersiz ifade</string>
+    <string name="error_overflow">Sayı sınırı aşıldı</string>
+    <string name="error_missing_value">Eksik değer</string>
+    <string name="error_invalid_parenthesis">Hatalı parantez</string>
+    <string name="error_too_many_nested_parens">Çok fazla iç içe parantez</string>
+    <string name="error_too_deep_nesting">Çok derin ifade</string>
+    <string name="error_unclosed_parenthesis">Kapanmamış parantez</string>
+    <string name="error_unexpected_operator">Beklenmeyen operatör</string>
+    <string name="error_domain">Tanımsız işlem</string>
+    <string name="cd_scientific_mode">Bilimsel tuş takımı</string>
+    <string name="cd_standard_mode">Standart tuş takımı</string>
+    <string name="error_prop_a_zero">A değeri 0 olamaz</string>
+    <string name="error_prop_b_zero">B değeri 0 olamaz</string>
+    <string name="error_prop_c_zero">C değeri 0 olamaz</string>
+    <string name="error_prop_result_zero">Sonuç 0 olamaz</string>
+    <string name="error_dl_size_negative">Dosya boyutu negatif olamaz</string>
+    <string name="error_dl_speed_non_positive">İndirme hızı 0\'dan büyük olmalı</string>
+    <string name="error_dl_downloaded_invalid">Geçersiz indirilen miktar</string>
+    <string name="error_dl_downloaded_negative">İndirilen miktar negatif olamaz</string>
+    <string name="error_up_qty_non_positive">Miktar 0\'dan büyük olmalı</string>
+    <string name="error_up_price_negative">Fiyat negatif olamaz</string>
+
+    <!-- Math Notebook Surface -->
+    <string name="math_tab_download">İndirme Hızı</string>
+    <string name="math_back_short">Hesap</string>
+    <string name="math_field_file">Dosya</string>
+    <string name="math_field_speed">Hız</string>
+    <string name="math_field_downloaded">İndirilen</string>
+    <string name="math_label_duration">Süre</string>
+    <string name="math_label_duration_remaining">Süre · Kalan %1$s</string>
+    <string name="math_label_eta">Bitiş</string>
+    <string name="math_prop_direct">Doğru Orantı</string>
+    <string name="math_prop_inverse">Ters Orantı</string>
+    <string name="math_prop_result">Sonuç</string>
+    <string name="math_speed_mbps_label">Hız (MB/s)</string>
+    <string name="dl_transfer_label_s">İndirme (sn)</string>
+    <string name="dl_transfer_label_m">İndirme (dk)</string>
+    <string name="dl_transfer_label_h">İndirme (sa)</string>
+    <string name="math_unit_price_title">Birim Fiyat</string>
+    <string name="math_up_cat_weight">kg</string>
+    <string name="math_up_cat_volume">L</string>
+    <string name="math_up_cat_count">Adet</string>
+    <string name="math_up_product_a">Ürün A</string>
+    <string name="math_up_product_b">Ürün B</string>
+    <string name="math_up_price">Fiyat</string>
+    <string name="math_up_currency_suffix">TL</string>
+    <string name="math_up_winner_a">Ürün A daha ucuz</string>
+    <string name="math_up_winner_b">Ürün B daha ucuz</string>
+    <string name="math_up_equal">Birim fiyat eşit</string>
+    <string name="math_up_transfer_label">Birim Fiyat (%1$s)</string>
+
+    <!-- History Notebook Surface -->
+    <string name="history_title">Hesap Defteri</string>
+    <string name="history_autosave_info">Otomatik kayıt · %1$s</string>
+    <string name="history_tab_all">Tüm Notlar</string>
+    <string name="history_tab_groups">Gruplar</string>
+    <string name="history_tab_groups_count">Gruplar (%1$d)</string>
+    <string name="history_groups_empty">Henüz grup yok</string>
+    <string name="history_group_note_count">%1$d not</string>
+    <string name="history_group_note_count_one">1 not</string>
+    <string name="history_group_back">Gruplar</string>
+    <string name="history_group_empty_detail">Bu grupta henüz not yok</string>
+    <string name="history_group_modal_new">Yeni Grup</string>
+    <string name="history_group_modal_edit">Grubu Düzenle</string>
+    <string name="history_group_name_placeholder">Grup adı...</string>
+    <string name="history_group_pick_notes">Notlar</string>
+    <string name="history_group_create_action">Oluştur</string>
+    <string name="history_group_save_action">Kaydet</string>
+    <string name="history_assign_group_title">Gruplar</string>
+    <string name="history_deleted_button">Silinenler</string>
+    <string name="history_deleted_button_count">Silinenler (%1$d)</string>
+    <string name="history_tool_export">Yedek Al</string>
+    <string name="history_search_placeholder">Ara...</string>
+    <string name="history_date_filter_hint">Tarih gir</string>
+    <string name="history_date_filter_title">Tarih Filtresi</string>
+    <string name="history_date_year">Yıl</string>
+    <string name="history_date_month">Ay</string>
+    <string name="history_date_day">Gün</string>
+    <string name="history_date_any">Tümü</string>
+    <string name="history_date_clear">Temizle</string>
+    <string name="history_date_apply">Uygula</string>
+    <string name="history_empty">Defter boş</string>
+    <string name="history_no_matches">Kayıt bulunamadı</string>
+    <string name="history_back_button">Hesap Makinesine Dön</string>
+    <string name="history_badge_calc">Hesap</string>
+    <string name="history_badge_proportion">Orantı</string>
+    <string name="history_badge_download">İndirme</string>
+    <string name="history_default_title">Hesaplama</string>
+    <string name="prefix_result">Sonuç</string>
+
+    <!-- Deleted History Modal -->
+    <string name="deleted_modal_title">Silinen Notlar</string>
+    <string name="deleted_modal_title_count">Silinen Notlar (%1$d)</string>
+    <string name="deleted_modal_empty">Silinen kayıt yok</string>
+    <string name="deleted_modal_restore">Geri Yükle</string>
+    <string name="deleted_modal_deleted_at">Silindi: %1$s</string>
+
+    <!-- Label Archive Sheet -->
+    <string name="archive_title">İsim Arşivi</string>
+    <string name="archive_subtitle">%1$d benzersiz isim · %2$d kullanım</string>
+    <string name="archive_sort_recent">En Yeni</string>
+    <string name="archive_sort_frequent">Sıklık</string>
+    <string name="archive_sort_total">Toplam</string>
+    <string name="archive_search_placeholder">Harcama veya sayı ismi ara...</string>
+    <string name="archive_empty_title">Henüz kayıtlı isim yok</string>
+    <string name="archive_no_matches_title">Eşleşen isim bulunamadı</string>
+    <string name="archive_empty_hint">Sayıların üzerine uzun basıp isim verdiğinizde burada otomatik olarak arşivlenir.</string>
+    <string name="archive_last_used">Son kullanım: %1$s</string>
+    <string name="archive_last_amount">Son: %1$s</string>
+
+    <!-- Auto-Categorizer & Learning -->
+    <string name="history_tab_categories">Kategoriler</string>
+    <string name="history_categories_empty">Henüz kategorili not yok</string>
+    <string name="history_category_back">Kategoriler</string>
+    <string name="category_picker_title">Kategoriyi Değiştir</string>
+    <string name="category_picker_subtitle">Seçili notun kategorisini değiştir</string>
+    <string name="category_picker_subtitle_note">“%1$s” kategorisini değiştir</string>
+    <string name="category_tap_to_change">Kategoriyi değiştir</string>
+    <string name="archive_filter_all">Tümü</string>
+    <string name="archive_reset_learned">Özel kategorileri sıfırla (%1$d)</string>
+    <string name="cd_change_category">Kategoriyi değiştir</string>
+
+    <!-- Status Banners -->
+    <string name="status_no_numeric_result">Bu kayıt sayısal sonuç içermiyor</string>
+    <string name="status_moved_to_deleted">Kayıt silinenlere taşındı</string>
+    <string name="status_restored_to_history">Kayıt geçmişe geri yüklendi</string>
+    <string name="status_group_created">Grup oluşturuldu</string>
+    <string name="status_group_updated">Grup güncellendi</string>
+    <string name="status_group_removed">Grup kaldırıldı (notlar korundu)</string>
+    <string name="status_category_learned">%1$s Kategori değiştirildi: %2$s</string>
+    <string name="status_learned_categories_reset">Özel kategori seçimleri sıfırlandı</string>
+    <string name="status_imported_only">%1$d kayıt metin yedeğinden geri yüklendi</string>
+    <string name="status_invalid_format">Geçersiz biçim</string>
+    <string name="status_transferred_to_calc">Hesap makinesine aktarıldı</string>
+    <string name="status_export_saved">Geçmiş metin dosyası kaydedildi (Documents/NotluHesap_Gecmis.txt de güncel)</string>
+    <string name="status_export_failed">Yedek kaydedilemedi: %1$s</string>
+</resources>

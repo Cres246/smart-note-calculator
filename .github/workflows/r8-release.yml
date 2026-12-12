@@ -1,0 +1,114 @@
+name: R8 120Hz Release Build
+
+on:
+  push:
+    branches:
+      - main
+      - main-release
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: r8-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-r8-release:
+    name: Test & Build R8 Full Mode Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Setup Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Run unit tests
+        run: >
+          gradle :app:testDebugUnitTest
+          --tests "com.example.MathEngineTest"
+          --tests "com.example.CalculatorInputReducerTest"
+          --tests "com.example.HistoryTextCodecTest"
+          --tests "com.example.HistoryDateFilterTest"
+          --tests "com.example.NoteCategorizerTest"
+
+      - name: Prepare release signing keystore
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="${RUNNER_TEMP}/release-upload.jks"
+          if [ -n "$SECRET_KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ] && [ -n "$SECRET_KEY_PASS" ]; then
+            echo "Using permanent release signing keystore from GitHub Secrets."
+            printf '%s' "$SECRET_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=${SECRET_STORE_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${SECRET_KEY_PASS}" >> "$GITHUB_ENV"
+          else
+            echo "ERROR: Missing KEYSTORE_BASE64, STORE_PASSWORD, or KEY_PASSWORD secrets!"
+            exit 1
+          fi
+
+      - name: Build R8 Full Mode Release APK
+        run: gradle :app:assembleRelease
+
+      - name: Verify R8 Full Mode output and stage APK
+        run: |
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          MAPPING_SRC="app/build/outputs/mapping/release/mapping.txt"
+
+          test -f "$APK_SRC" || { echo "ERROR: Release APK not found!"; exit 1; }
+          test -f "$MAPPING_SRC" || { echo "ERROR: R8 mapping.txt missing (R8 minify not active)!"; exit 1; }
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER_TAG="${GITHUB_REF#refs/tags/}"
+          else
+            VER_TAG="v2.0"
+          fi
+          echo "VER_TAG=${VER_TAG}" >> "$GITHUB_ENV"
+
+          mkdir -p release-artifacts
+          cp "$APK_SRC" "release-artifacts/SmartNoteCalculator-${VER_TAG}-release.apk"
+
+          ls -lh release-artifacts/
+
+      - name: Publish signed APK to GitHub Release (on v* tag or manual dispatch)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="${VER_TAG}"
+          TITLE="Smart Note Calculator ${TAG_NAME}"
+          APK_FILE="release-artifacts/SmartNoteCalculator-${TAG_NAME}-release.apk"
+
+          NOTES="### Smart Note Calculator ${TAG_NAME} (\`com.notecalculator\`)\n\n- **Signed Release APK:** \`SmartNoteCalculator-${TAG_NAME}-release.apk\` (R8 Full Mode, 120Hz, 16 KB page-size aligned)\n- **Source Code:** Attached automatically as ZIP & TAR.GZ\n- Permanently signed so all future updates install cleanly over previous versions."
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$APK_FILE" --clobber
+            gh release edit "$TAG_NAME" --title "$TITLE" --notes "$(printf '%b' "$NOTES")"
+          else
+            gh release create "$TAG_NAME" "$APK_FILE" \
+              --title "$TITLE" \
+              --notes "$(printf '%b' "$NOTES")"
+          fi

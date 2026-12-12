@@ -1,0 +1,206 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Calculator</string>
+
+    <!-- Content descriptions & navigation -->
+    <string name="cd_desk_surface">Wooden desk workspace background</string>
+    <string name="cd_fingertip_press">Fingertip pressing key</string>
+    <string name="cd_math_notebook">Grid math notebook</string>
+    <string name="cd_history_notebook">Lined history ledger</string>
+    <string name="cd_backspace">Delete last character</string>
+    <string name="cd_layout_smart">Smart layout</string>
+    <string name="cd_layout_list">List layout</string>
+    <string name="label_layout_list">List</string>
+    <string name="cd_undo_clear">Undo clear</string>
+    <string name="cd_toggle_finger">Toggle finger animation</string>
+    <string name="cd_label_archive">Open saved label archive</string>
+    <string name="cd_back_to_calc">Back to calculator</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_brand_logo">Casio logo</string>
+    <string name="chassis_chin_title">NOTE CALCULATOR</string>
+    <string name="cd_scroll_to_bottom">Scroll to bottom</string>
+    <string name="cd_clear_date_filter">Clear date filter</string>
+    <string name="cd_delete_note">Move note to deleted</string>
+    <string name="cd_deleted_notes_menu">Open deleted notes menu</string>
+    <string name="cd_restore_note">Restore note to history</string>
+    <string name="cd_search_labels">Search labels</string>
+    <string name="cd_search_history">Search history</string>
+    <string name="cd_save_note">Save note</string>
+    <string name="cd_create_group">Create group</string>
+    <string name="cd_assign_group">Add to group</string>
+    <string name="cd_remove_from_group">Remove from group</string>
+    <string name="cd_delete_group">Remove group</string>
+    <string name="cd_edit_group">Edit group</string>
+
+    <!-- Keypad accessibility labels -->
+    <string name="cd_key_clear">Clear</string>
+    <string name="cd_key_paren">Parentheses</string>
+    <string name="cd_key_percent">Percent</string>
+    <string name="cd_key_div">Divide</string>
+    <string name="cd_key_mul">Multiply</string>
+    <string name="cd_key_sub">Subtract</string>
+    <string name="cd_key_add">Add</string>
+    <string name="cd_key_sign">Toggle sign</string>
+    <string name="cd_key_dot">Decimal point</string>
+    <string name="cd_key_equals">Equals</string>
+    <string name="cd_key_0">Zero</string>
+    <string name="cd_key_1">One</string>
+    <string name="cd_key_2">Two</string>
+    <string name="cd_key_3">Three</string>
+    <string name="cd_key_4">Four</string>
+    <string name="cd_key_5">Five</string>
+    <string name="cd_key_6">Six</string>
+    <string name="cd_key_7">Seven</string>
+    <string name="cd_key_8">Eight</string>
+    <string name="cd_key_9">Nine</string>
+
+    <!-- LCD Display & Number Note Editor -->
+    <string name="lcd_empty_hint">Enter a number · Hold a number to add a note</string>
+    <string name="lcd_discover_hint">Tip: Tap a number/symbol for cursor · Hold for note</string>
+    <string name="lcd_badge_noted">Note</string>
+    <string name="lcd_item_hold_hint">Item %1$d (hold to add note)</string>
+    <string name="note_untitled_number">Untitled Number</string>
+    <string name="note_no_detail_placeholder">No details added yet. Long-press the number to edit.</string>
+    <string name="note_editor_title">Number Note · %1$s</string>
+    <string name="note_label_placeholder">Label (e.g. Rent, Groceries, Power...)</string>
+    <string name="note_detail_placeholder">Details (optional, opens on tap)</string>
+
+    <!-- Math & Desk Calculator Errors -->
+    <string name="error_divide_by_zero">Cannot divide by zero</string>
+    <string name="error_invalid_expression">Invalid expression</string>
+    <string name="error_overflow">Number limit exceeded</string>
+    <string name="error_missing_value">Missing value</string>
+    <string name="error_invalid_parenthesis">Invalid parentheses</string>
+    <string name="error_too_many_nested_parens">Too many nested parentheses</string>
+    <string name="error_too_deep_nesting">Expression too deeply nested</string>
+    <string name="error_unclosed_parenthesis">Unclosed parenthesis</string>
+    <string name="error_unexpected_operator">Unexpected operator</string>
+    <string name="error_domain">Undefined operation</string>
+    <string name="cd_scientific_mode">Scientific keypad</string>
+    <string name="cd_standard_mode">Standard keypad</string>
+    <string name="error_prop_a_zero">A cannot be 0</string>
+    <string name="error_prop_b_zero">B cannot be 0</string>
+    <string name="error_prop_c_zero">C cannot be 0</string>
+    <string name="error_prop_result_zero">Result cannot be 0</string>
+    <string name="error_dl_size_negative">File size cannot be negative</string>
+    <string name="error_dl_speed_non_positive">Download speed must be &gt; 0</string>
+    <string name="error_dl_downloaded_invalid">Invalid downloaded amount</string>
+    <string name="error_dl_downloaded_negative">Downloaded amount cannot be negative</string>
+    <string name="error_up_qty_non_positive">Quantity must be &gt; 0</string>
+    <string name="error_up_price_negative">Price cannot be negative</string>
+
+    <!-- Math Notebook Surface -->
+    <string name="math_tab_download">Download Speed</string>
+    <string name="math_back_short">Calc</string>
+    <string name="math_field_file">File</string>
+    <string name="math_field_speed">Speed</string>
+    <string name="math_field_downloaded">Loaded</string>
+    <string name="math_label_duration">Time</string>
+    <string name="math_label_duration_remaining">Time · Left %1$s</string>
+    <string name="math_label_eta">ETA</string>
+    <string name="math_prop_direct">Direct Ratio</string>
+    <string name="math_prop_inverse">Inverse Ratio</string>
+    <string name="math_prop_result">Result</string>
+    <string name="math_speed_mbps_label">Speed (MB/s)</string>
+    <string name="dl_transfer_label_s">Download (sec)</string>
+    <string name="dl_transfer_label_m">Download (min)</string>
+    <string name="dl_transfer_label_h">Download (hr)</string>
+    <string name="math_unit_price_title">Unit Price</string>
+    <string name="math_up_cat_weight">kg</string>
+    <string name="math_up_cat_volume">L</string>
+    <string name="math_up_cat_count">Pc</string>
+    <string name="math_up_product_a">Item A</string>
+    <string name="math_up_product_b">Item B</string>
+    <string name="math_up_price">Price</string>
+    <string name="math_up_currency_suffix" />
+    <string name="math_up_winner_a">Item A cheaper</string>
+    <string name="math_up_winner_b">Item B cheaper</string>
+    <string name="math_up_equal">Same unit price</string>
+    <string name="math_up_transfer_label">Unit Price (%1$s)</string>
+
+    <!-- History Notebook Surface -->
+    <string name="history_title">History Ledger</string>
+    <string name="history_autosave_info">Auto-saved · %1$s</string>
+    <string name="history_tab_all">All Notes</string>
+    <string name="history_tab_groups">Groups</string>
+    <string name="history_tab_groups_count">Groups (%1$d)</string>
+    <string name="history_groups_empty">No groups yet</string>
+    <string name="history_group_note_count">%1$d notes</string>
+    <string name="history_group_note_count_one">1 note</string>
+    <string name="history_group_back">Groups</string>
+    <string name="history_group_empty_detail">No notes in this group</string>
+    <string name="history_group_modal_new">New Group</string>
+    <string name="history_group_modal_edit">Edit Group</string>
+    <string name="history_group_name_placeholder">Group name...</string>
+    <string name="history_group_pick_notes">Notes</string>
+    <string name="history_group_create_action">Create</string>
+    <string name="history_group_save_action">Save</string>
+    <string name="history_assign_group_title">Groups</string>
+    <string name="history_deleted_button">Deleted</string>
+    <string name="history_deleted_button_count">Deleted (%1$d)</string>
+    <string name="history_tool_export">Backup</string>
+    <string name="history_search_placeholder">Search...</string>
+    <string name="history_date_filter_hint">Enter date</string>
+    <string name="history_date_filter_title">Date Filter</string>
+    <string name="history_date_year">Year</string>
+    <string name="history_date_month">Month</string>
+    <string name="history_date_day">Day</string>
+    <string name="history_date_any">Any</string>
+    <string name="history_date_clear">Clear</string>
+    <string name="history_date_apply">Apply</string>
+    <string name="history_empty">Ledger is empty</string>
+    <string name="history_no_matches">No records found</string>
+    <string name="history_back_button">Back to Calculator</string>
+    <string name="history_badge_calc">Calc</string>
+    <string name="history_badge_proportion">Ratio</string>
+    <string name="history_badge_download">Download</string>
+    <string name="history_default_title">Calculation</string>
+    <string name="prefix_result">Result</string>
+
+    <!-- Deleted History Modal -->
+    <string name="deleted_modal_title">Deleted Notes</string>
+    <string name="deleted_modal_title_count">Deleted Notes (%1$d)</string>
+    <string name="deleted_modal_empty">No deleted records</string>
+    <string name="deleted_modal_restore">Restore</string>
+    <string name="deleted_modal_deleted_at">Deleted: %1$s</string>
+
+    <!-- Label Archive Sheet -->
+    <string name="archive_title">Label Archive</string>
+    <string name="archive_subtitle">%1$d unique labels · %2$d uses</string>
+    <string name="archive_sort_recent">Recent</string>
+    <string name="archive_sort_frequent">Frequent</string>
+    <string name="archive_sort_total">Total</string>
+    <string name="archive_search_placeholder">Search expense or number label...</string>
+    <string name="archive_empty_title">No saved labels yet</string>
+    <string name="archive_no_matches_title">No matching labels found</string>
+    <string name="archive_empty_hint">Long-press any number to label it; it will be archived here automatically.</string>
+    <string name="archive_last_used">Last used: %1$s</string>
+    <string name="archive_last_amount">Last: %1$s</string>
+
+    <!-- Auto-Categorizer & Learning -->
+    <string name="history_tab_categories">Categories</string>
+    <string name="history_categories_empty">No categorized notes yet</string>
+    <string name="history_category_back">Categories</string>
+    <string name="category_picker_title">Change Category</string>
+    <string name="category_picker_subtitle">Change the category of the selected item</string>
+    <string name="category_picker_subtitle_note">Change category for “%1$s”</string>
+    <string name="category_tap_to_change">Change category</string>
+    <string name="archive_filter_all">All</string>
+    <string name="archive_reset_learned">Reset custom categories (%1$d)</string>
+    <string name="cd_change_category">Change category</string>
+
+    <!-- Status Banners -->
+    <string name="status_no_numeric_result">This record has no numeric result</string>
+    <string name="status_moved_to_deleted">Moved to Deleted Notes</string>
+    <string name="status_restored_to_history">Note restored to history</string>
+    <string name="status_group_created">Group created</string>
+    <string name="status_group_updated">Group updated</string>
+    <string name="status_group_removed">Group removed (notes kept)</string>
+    <string name="status_category_learned">%1$s Category changed: %2$s</string>
+    <string name="status_learned_categories_reset">Custom category selections reset</string>
+    <string name="status_imported_only">%1$d records restored from backup</string>
+    <string name="status_invalid_format">Invalid format</string>
+    <string name="status_transferred_to_calc">Transferred to calculator</string>
+    <string name="status_export_saved">History text file saved (Documents/NotluHesap_Gecmis.txt also updated)</string>
+    <string name="status_export_failed">Backup could not be saved: %1$s</string>
+</resources>
