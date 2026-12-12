@@ -53,6 +53,7 @@ import com.example.domain.math.UnitPriceUnit
 import com.example.util.AppLocale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -64,6 +65,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -245,7 +247,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             upQtyB = saved.upQtyB,
             upUnitB = safeUpUnitB,
             upPriceB = saved.upPriceB,
-            unitPriceResult = upResult
+            unitPriceResult = upResult,
+            documentSyncLocation = DocumentsSyncManager.publicLocationLabel(tr)
         )
     }
 
@@ -280,21 +283,107 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         .map { it.historyDateFilter }
         .distinctUntilChanged()
 
+    @OptIn(FlowPreview::class)
+    private val deletedSearchQueryFlow = _uiState
+        .map { it.deletedSearchQuery.trim() }
+        .distinctUntilChanged()
+        .debounce { query -> if (query.isEmpty()) 0L else 120L }
+
+    private val deletedDateFilterFlow = _uiState
+        .map { it.deletedDateFilter }
+        .distinctUntilChanged()
+
     private val selectedGroupUuidFlow = _uiState
         .map { it.selectedGroupUuid }
         .distinctUntilChanged()
 
-    // Progressive windowing limits keep History & Deleted modals instantaneous even at 10,000+ entries
+    // Progressive windowing limits keep History, Category Detail, Group Detail, and Deleted modals
+    // instantaneous even at 10,000+ entries without loading or building unneeded rows.
     private val _historyVisibleLimit = MutableStateFlow(HISTORY_PAGE_SIZE)
+    private val _categoryDetailVisibleLimit = MutableStateFlow(HISTORY_PAGE_SIZE)
+    private val _groupDetailVisibleLimit = MutableStateFlow(HISTORY_PAGE_SIZE)
     private val _deletedVisibleLimit = MutableStateFlow(DELETED_PAGE_SIZE)
 
     fun loadMoreHistory() {
         _historyVisibleLimit.update { (it + HISTORY_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE / 2) }
     }
 
+    fun loadMoreCategoryDetail() {
+        _categoryDetailVisibleLimit.update { (it + HISTORY_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE / 2) }
+    }
+
+    fun loadMoreGroupDetail() {
+        _groupDetailVisibleLimit.update { (it + HISTORY_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE / 2) }
+    }
+
     fun loadMoreDeleted() {
         _deletedVisibleLimit.update { (it + DELETED_PAGE_SIZE).coerceAtMost(Int.MAX_VALUE / 2) }
     }
+
+    private data class WindowedHistoryBatch(
+        val entries: List<HistoryEntity> = emptyList(),
+        val hasMore: Boolean = false
+    )
+
+    private data class WindowedDeletedBatch(
+        val entries: List<HistoryEntity> = emptyList(),
+        val totalMatchingCount: Int = 0,
+        val hasMore: Boolean = false
+    )
+
+    private val _isTurkishFlow = MutableStateFlow(isAppTurkish())
+    private val _categorizerEngine = MutableStateFlow(NoteCategorizerEngine.EMPTY)
+    private val initialDocumentsCheckDone = CompletableDeferred<Unit>()
+    private val autoImportMutex = Mutex()
+    private val ledgerAggregator = HistoryLedgerAggregator()
+    private var pendingCategorizeJob: Job? = null
+
+    private fun invalidateParsedHistoryCache() {
+        ledgerAggregator.invalidateCache()
+    }
+
+    val availableCategories: StateFlow<List<CategoryMeta>> =
+        _categorizerEngine
+            .map { it.categories }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = CategoryCatalog.DEFAULT_CATEGORIES
+            )
+
+    private val userCategoryOverridesFlow: StateFlow<Map<String, String>> =
+        repository.activeCategoryOverrides
+            .map { list ->
+                if (list.isEmpty()) {
+                    emptyMap()
+                } else {
+                    LinkedHashMap<String, String>(list.size).apply {
+                        for (item in list) {
+                            put(item.normalizedNote, item.categoryId)
+                        }
+                    }
+                }
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                initialValue = emptyMap()
+            )
+
+    val learnedOverrideCount: StateFlow<Int> =
+        userCategoryOverridesFlow
+            .map { it.size }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = 0
+            )
+
+    private val selectedAutoCategoryIdFlow = _uiState
+        .map { it.selectedAutoCategoryId }
+        .distinctUntilChanged()
 
     val allActiveHistoryEntries: StateFlow<List<HistoryEntity>> =
         repository.activeHistory.stateIn(
@@ -303,15 +392,21 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             initialValue = emptyList()
         )
 
+    val activeGroupsCount: StateFlow<Int> =
+        repository.activeGroups
+            .map { it.size }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = 0
+            )
+
+    // Lightweight distinct-year SQL queries (covering index only — zero full-table row loads!)
     val availableHistoryYears: StateFlow<List<Int>> =
-        repository.activeHistory
-            .map { entries ->
-                val cal = Calendar.getInstance()
-                val currentYear = cal.get(Calendar.YEAR)
-                val entryYears = entries.map { entry ->
-                    cal.timeInMillis = entry.createdAtMillis
-                    cal.get(Calendar.YEAR)
-                }
+        repository.activeHistoryYears
+            .map { entryYears ->
+                val currentYear = Calendar.getInstance().get(Calendar.YEAR)
                 HistoryDateFilter.buildAvailableYears(
                     currentSystemYear = currentYear,
                     entryYears = entryYears
@@ -325,27 +420,119 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialValue = HistoryDateFilter.buildAvailableYears()
             )
 
+    val availableDeletedYears: StateFlow<List<Int>> =
+        repository.deletedHistoryYears
+            .map { entryYears ->
+                val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+                HistoryDateFilter.buildAvailableYears(
+                    currentSystemYear = currentYear,
+                    entryYears = entryYears
+                )
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = HistoryDateFilter.buildAvailableYears()
+            )
+
+    // Filtered full-set stream used lazily ONLY by Categories tab & Category Detail.
+    // Pushes contiguous date ranges (year / year+month / exact date) straight to SQLite's index.
+    @OptIn(ExperimentalCoroutinesApi::class)
     val historyEntries: StateFlow<List<HistoryEntity>> =
         combine(
-            repository.activeHistory,
             searchQueryFlow,
             dateFilterFlow
-        ) { active, q, dateFilter ->
-            if (q.isEmpty() && !dateFilter.isActive) {
-                active
-            } else {
-                val cal = Calendar.getInstance()
-                active.filter { item ->
-                    dateFilter.matchesTimestamp(item.createdAtMillis, cal) &&
-                        (q.isEmpty() || matchesHistorySearch(item, q))
+        ) { q, dateFilter -> Pair(q, dateFilter) }
+            .flatMapLatest { (q, dateFilter) ->
+                val range = dateFilter.toContiguousMillisRange()
+                val sourceFlow = if (range != null) {
+                    repository.activeHistoryByCreatedRange(range.first, range.second)
+                } else {
+                    repository.activeHistory
+                }
+                if (q.isEmpty() && (!dateFilter.isActive || range != null)) {
+                    sourceFlow
+                } else {
+                    combine(
+                        sourceFlow,
+                        _categorizerEngine,
+                        userCategoryOverridesFlow,
+                        _isTurkishFlow
+                    ) { active, engine, overrides, isTr ->
+                        val cal = if (dateFilter.isActive && range == null) Calendar.getInstance() else null
+                        active.filter { item ->
+                            (cal == null || dateFilter.matchesTimestamp(item.createdAtMillis, cal)) &&
+                                (q.isEmpty() || ledgerAggregator.matchesHistorySearch(item, q, engine, overrides, isTr))
+                        }
+                    }
                 }
             }
-        }
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
                 initialValue = emptyList()
+            )
+
+    // SQL-windowed primary History pipeline: when unfiltered, reads ONLY `LIMIT :limit` rows
+    // directly from SQLite's composite index so even 50,000+ stored notes open instantaneously!
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val historyWindowBatch: StateFlow<WindowedHistoryBatch> =
+        combine(
+            searchQueryFlow,
+            dateFilterFlow,
+            _historyVisibleLimit
+        ) { q, dateFilter, limit -> Triple(q, dateFilter, limit) }
+            .flatMapLatest { (q, dateFilter, limit) ->
+                if (q.isEmpty() && !dateFilter.isActive) {
+                    combine(
+                        repository.activeHistoryWindow(limit),
+                        repository.activeHistoryCount
+                    ) { windowed, total ->
+                        WindowedHistoryBatch(
+                            entries = windowed,
+                            hasMore = total > windowed.size
+                        )
+                    }
+                } else {
+                    val range = dateFilter.toContiguousMillisRange()
+                    val sourceFlow = if (range != null) {
+                        repository.activeHistoryByCreatedRange(range.first, range.second)
+                    } else {
+                        repository.activeHistory
+                    }
+                    combine(
+                        sourceFlow,
+                        _categorizerEngine,
+                        userCategoryOverridesFlow,
+                        _isTurkishFlow
+                    ) { source, engine, overrides, isTr ->
+                        val cal = if (dateFilter.isActive && range == null) Calendar.getInstance() else null
+                        val matched = ArrayList<HistoryEntity>()
+                        for (item in source) {
+                            if (cal != null && !dateFilter.matchesTimestamp(item.createdAtMillis, cal)) {
+                                continue
+                            }
+                            if (q.isNotEmpty() && !ledgerAggregator.matchesHistorySearch(item, q, engine, overrides, isTr)) {
+                                continue
+                            }
+                            matched.add(item)
+                        }
+                        val windowSize = minOf(matched.size, limit)
+                        WindowedHistoryBatch(
+                            entries = if (windowSize == matched.size) matched else matched.subList(0, windowSize),
+                            hasMore = matched.size > windowSize
+                        )
+                    }
+                }
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = WindowedHistoryBatch()
             )
 
     val historyGroupSummaries: StateFlow<List<HistoryGroupSummary>> =
@@ -449,60 +636,6 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialValue = emptyList()
             )
 
-    private val _isTurkishFlow = MutableStateFlow(isAppTurkish())
-    private val _categorizerEngine = MutableStateFlow(NoteCategorizerEngine.EMPTY)
-    private val initialDocumentsCheckDone = CompletableDeferred<Unit>()
-    private val autoImportMutex = Mutex()
-    private val ledgerAggregator = HistoryLedgerAggregator()
-    private var pendingCategorizeJob: Job? = null
-
-    private fun invalidateParsedHistoryCache() {
-        ledgerAggregator.invalidateCache()
-    }
-
-    val availableCategories: StateFlow<List<CategoryMeta>> =
-        _categorizerEngine
-            .map { it.categories }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.Eagerly,
-                initialValue = CategoryCatalog.DEFAULT_CATEGORIES
-            )
-
-    private val userCategoryOverridesFlow: StateFlow<Map<String, String>> =
-        repository.activeCategoryOverrides
-            .map { list ->
-                if (list.isEmpty()) {
-                    emptyMap()
-                } else {
-                    LinkedHashMap<String, String>(list.size).apply {
-                        for (item in list) {
-                            put(item.normalizedNote, item.categoryId)
-                        }
-                    }
-                }
-            }
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.Eagerly,
-                initialValue = emptyMap()
-            )
-
-    val learnedOverrideCount: StateFlow<Int> =
-        userCategoryOverridesFlow
-            .map { it.size }
-            .distinctUntilChanged()
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                initialValue = 0
-            )
-
-    private val selectedAutoCategoryIdFlow = _uiState
-        .map { it.selectedAutoCategoryId }
-        .distinctUntilChanged()
-
     private fun resolveCategoryForLabel(
         rawLabel: String,
         savedCategoryId: String,
@@ -535,35 +668,27 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     private fun buildDeletedCardModel(
         entry: HistoryEntity,
-        isTurkish: Boolean
+        isTurkish: Boolean,
+        engine: NoteCategorizerEngine = _categorizerEngine.value,
+        overrides: Map<String, String> = userCategoryOverridesFlow.value
     ): DeletedHistoryCardUiModel = ledgerAggregator.buildDeletedCardModel(
         entry = entry,
         isTurkish = isTurkish,
-        engine = _categorizerEngine.value,
-        overrides = userCategoryOverridesFlow.value
+        engine = engine,
+        overrides = overrides
     )
 
     val historyCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
         combine(
-            historyEntries,
-            _historyVisibleLimit,
+            historyWindowBatch,
             entryGroupNamesMap,
             _isTurkishFlow,
             _categorizerEngine,
             userCategoryOverridesFlow
-        ) { args ->
-            @Suppress("UNCHECKED_CAST")
-            val entries = args[0] as List<HistoryEntity>
-            val limit = args[1] as Int
-            @Suppress("UNCHECKED_CAST")
-            val groupMap = args[2] as Map<String, List<String>>
-            val isTr = args[3] as Boolean
-            val engine = args[4] as NoteCategorizerEngine
-            @Suppress("UNCHECKED_CAST")
-            val overrides = args[5] as Map<String, String>
-            val windowSize = minOf(entries.size, limit)
-            val result = ArrayList<HistoryCardUiModel>(windowSize)
-            for (i in 0 until windowSize) {
+        ) { batch, groupMap, isTr, engine, overrides ->
+            val entries = batch.entries
+            val result = ArrayList<HistoryCardUiModel>(entries.size)
+            for (i in entries.indices) {
                 val entry = entries[i]
                 result.add(buildHistoryCardModel(entry, groupMap[entry.uuid].orEmpty(), isTr, engine, overrides))
             }
@@ -577,9 +702,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             )
 
     val hasMoreHistoryEntries: StateFlow<Boolean> =
-        combine(historyEntries, _historyVisibleLimit) { entries, limit ->
-            entries.size > limit
-        }
+        historyWindowBatch
+            .map { it.hasMore }
             .distinctUntilChanged()
             .stateIn(
                 scope = viewModelScope,
@@ -590,21 +714,34 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     val selectedGroupCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
         combine(
             selectedGroupEntries,
+            _groupDetailVisibleLimit,
             _isTurkishFlow,
             _categorizerEngine,
             userCategoryOverridesFlow
-        ) { entries, isTr, engine, overrides ->
-            ImmutableListBox(
-                entries.map { entry ->
-                    buildHistoryCardModel(entry, emptyList(), isTr, engine, overrides)
-                }
-            )
+        ) { entries, limit, isTr, engine, overrides ->
+            val windowSize = minOf(entries.size, limit)
+            val result = ArrayList<HistoryCardUiModel>(windowSize)
+            for (i in 0 until windowSize) {
+                result.add(buildHistoryCardModel(entries[i], emptyList(), isTr, engine, overrides))
+            }
+            ImmutableListBox(result)
         }
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
                 initialValue = ImmutableListBox()
+            )
+
+    val hasMoreGroupEntries: StateFlow<Boolean> =
+        combine(selectedGroupEntries, _groupDetailVisibleLimit) { entries, limit ->
+            entries.size > limit
+        }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
             )
 
     val autoCategorySummariesBox: StateFlow<ImmutableListBox<AutoCategorySummary>> =
@@ -623,11 +760,11 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialValue = ImmutableListBox()
             )
 
-    val selectedAutoCategoryCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
+    private val selectedAutoCategoryBatch: StateFlow<WindowedHistoryBatch> =
         combine(
             historyEntries,
             selectedAutoCategoryIdFlow,
-            entryGroupNamesMap,
+            _categoryDetailVisibleLimit,
             _isTurkishFlow,
             _categorizerEngine,
             userCategoryOverridesFlow
@@ -635,33 +772,69 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             @Suppress("UNCHECKED_CAST")
             val entries = args[0] as List<HistoryEntity>
             val selectedCatId = args[1] as String?
-            @Suppress("UNCHECKED_CAST")
-            val groupMap = args[2] as Map<String, List<String>>
+            val limit = args[2] as Int
             val isTr = args[3] as Boolean
             val engine = args[4] as NoteCategorizerEngine
             @Suppress("UNCHECKED_CAST")
             val overrides = args[5] as Map<String, String>
             if (selectedCatId.isNullOrBlank()) {
-                ImmutableListBox()
+                WindowedHistoryBatch()
             } else {
-                val matched = ArrayList<HistoryCardUiModel>()
+                // Filter via cached category matcher BEFORE allocating any card models, and stop
+                // collecting as soon as we know whether more rows exist beyond `limit`.
+                val matched = ArrayList<HistoryEntity>(minOf(entries.size, limit))
+                var hasMore = false
                 for (entry in entries) {
-                    val model = buildHistoryCardModel(entry, groupMap[entry.uuid].orEmpty(), isTr, engine, overrides)
-                    val hasMatchingToken = model.tokens.any { tok ->
-                        tok is FormattedHistoryToken.NumberItem && tok.categoryId == selectedCatId
-                    }
-                    if (hasMatchingToken || model.primaryCategoryId == selectedCatId) {
-                        matched.add(model)
+                    if (ledgerAggregator.entryMatchesCategory(entry, selectedCatId, engine, overrides, isTr)) {
+                        if (matched.size < limit) {
+                            matched.add(entry)
+                        } else {
+                            hasMore = true
+                            break
+                        }
                     }
                 }
-                ImmutableListBox(matched)
+                WindowedHistoryBatch(entries = matched, hasMore = hasMore)
             }
         }
             .flowOn(Dispatchers.Default)
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5000),
+                initialValue = WindowedHistoryBatch()
+            )
+
+    val selectedAutoCategoryCardModels: StateFlow<ImmutableListBox<HistoryCardUiModel>> =
+        combine(
+            selectedAutoCategoryBatch,
+            entryGroupNamesMap,
+            _isTurkishFlow,
+            _categorizerEngine,
+            userCategoryOverridesFlow
+        ) { batch, groupMap, isTr, engine, overrides ->
+            val entries = batch.entries
+            val result = ArrayList<HistoryCardUiModel>(entries.size)
+            for (i in entries.indices) {
+                val entry = entries[i]
+                result.add(buildHistoryCardModel(entry, groupMap[entry.uuid].orEmpty(), isTr, engine, overrides))
+            }
+            ImmutableListBox(result)
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
                 initialValue = ImmutableListBox()
+            )
+
+    val hasMoreCategoryEntries: StateFlow<Boolean> =
+        selectedAutoCategoryBatch
+            .map { it.hasMore }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = false
             )
 
     val historyGroupSummariesBox: StateFlow<ImmutableListBox<HistoryGroupSummary>> =
@@ -680,16 +853,77 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             initialValue = emptyList()
         )
 
+    // SQL-windowed Deleted Notes pipeline with debounced text search + created/deleted date filtering:
+    // - Unfiltered: SQL LIMIT + COUNT(*) reads only `limit` rows from SQLite!
+    // - Filtered: pushes contiguous date ranges into SQLite before cached off-main-thread matching & windowing.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val deletedWindowBatch: StateFlow<WindowedDeletedBatch> =
+        combine(
+            deletedSearchQueryFlow,
+            deletedDateFilterFlow,
+            _deletedVisibleLimit
+        ) { q, dateFilter, limit -> Triple(q, dateFilter, limit) }
+            .flatMapLatest { (q, dateFilter, limit) ->
+                if (q.isEmpty() && !dateFilter.isActive) {
+                    combine(
+                        repository.deletedHistoryWindow(limit),
+                        repository.deletedHistoryCount
+                    ) { windowed, total ->
+                        WindowedDeletedBatch(
+                            entries = windowed,
+                            totalMatchingCount = total,
+                            hasMore = total > windowed.size
+                        )
+                    }
+                } else {
+                    val range = dateFilter.toContiguousMillisRange()
+                    val sourceFlow = if (range != null) {
+                        repository.deletedHistoryByDateRange(range.first, range.second)
+                    } else {
+                        repository.deletedHistory
+                    }
+                    combine(
+                        sourceFlow,
+                        _categorizerEngine,
+                        userCategoryOverridesFlow,
+                        _isTurkishFlow
+                    ) { source, engine, overrides, isTr ->
+                        val effectiveDateFilter = if (range != null) HistoryDateFilter() else dateFilter
+                        val matched = ledgerAggregator.filterDeletedEntries(
+                            entries = source,
+                            query = q,
+                            dateFilter = effectiveDateFilter,
+                            engine = engine,
+                            overrides = overrides,
+                            isTurkish = isTr
+                        )
+                        val windowSize = minOf(matched.size, limit)
+                        WindowedDeletedBatch(
+                            entries = if (windowSize == matched.size) matched else matched.subList(0, windowSize),
+                            totalMatchingCount = matched.size,
+                            hasMore = matched.size > windowSize
+                        )
+                    }
+                }
+            }
+            .flowOn(Dispatchers.Default)
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = WindowedDeletedBatch()
+            )
+
     val deletedHistoryCardModels: StateFlow<ImmutableListBox<DeletedHistoryCardUiModel>> =
         combine(
-            repository.deletedHistory,
-            _deletedVisibleLimit,
-            _isTurkishFlow
-        ) { entries, limit, isTr ->
-            val windowSize = minOf(entries.size, limit)
-            val result = ArrayList<DeletedHistoryCardUiModel>(windowSize)
-            for (i in 0 until windowSize) {
-                result.add(buildDeletedCardModel(entries[i], isTr))
+            deletedWindowBatch,
+            _isTurkishFlow,
+            _categorizerEngine,
+            userCategoryOverridesFlow
+        ) { batch, isTr, engine, overrides ->
+            val entries = batch.entries
+            val result = ArrayList<DeletedHistoryCardUiModel>(entries.size)
+            for (i in entries.indices) {
+                result.add(buildDeletedCardModel(entries[i], isTr, engine, overrides))
             }
             ImmutableListBox(result)
         }
@@ -700,10 +934,19 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialValue = ImmutableListBox()
             )
 
+    val filteredDeletedHistoryCount: StateFlow<Int> =
+        deletedWindowBatch
+            .map { it.totalMatchingCount }
+            .distinctUntilChanged()
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = 0
+            )
+
     val hasMoreDeletedEntries: StateFlow<Boolean> =
-        combine(repository.deletedHistoryCount, _deletedVisibleLimit) { totalCount, limit ->
-            totalCount > limit
-        }
+        deletedWindowBatch
+            .map { it.hasMore }
             .distinctUntilChanged()
             .stateIn(
                 scope = viewModelScope,
@@ -720,8 +963,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialValue = 0
             )
 
-    val totalHistoryCount: StateFlow<Int> = repository.activeHistory
-        .map { it.size }
+    val totalHistoryCount: StateFlow<Int> = repository.activeHistoryCount
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -774,7 +1017,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 initialDocumentsCheckDone.complete(Unit)
             }
         }
-        // Continuous zero-permission auto-sync to single Documents/NotluHesap_Gecmis.txt file
+        // Continuous zero-permission auto-sync to single localized file:
+        // Documents/NotluHesap_Gecmis.txt (TR) or Documents/NoteCalculator_History.txt (EN)
         viewModelScope.launch {
             initialDocumentsCheckDone.await()
             combine(
@@ -782,9 +1026,18 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                 repository.allLabels,
                 repository.activeGroups,
                 repository.activeGroupItems,
-                repository.activeCategoryOverrides
-            ) { entries, labels, groups, groupItems, categoryOverrides ->
-                SyncPayload(entries, labels, groups, groupItems, categoryOverrides)
+                repository.activeCategoryOverrides,
+                _isTurkishFlow
+            ) { args ->
+                @Suppress("UNCHECKED_CAST")
+                SyncPayload(
+                    entries = args[0] as List<HistoryEntity>,
+                    labels = args[1] as List<LabelArchiveEntity>,
+                    groups = args[2] as List<HistoryGroupEntity>,
+                    groupItems = args[3] as List<HistoryGroupItemEntity>,
+                    categoryOverrides = args[4] as List<UserCategoryOverrideEntity>,
+                    isTurkish = args[5] as Boolean
+                )
             }.collectLatest { payload ->
                 if (payload.entries.isEmpty() &&
                     payload.labels.isEmpty() &&
@@ -804,14 +1057,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     HistoryTextCodec.encodeLedgerText(
                         entries = payload.entries,
                         labels = payload.labels,
-                        isTurkish = isAppTurkish(),
+                        isTurkish = payload.isTurkish,
                         groups = payload.groups,
                         groupItems = payload.groupItems,
                         categoryOverrides = payload.categoryOverrides
                     )
                 }
                 val result = withContext(Dispatchers.IO) {
-                    documentsSyncManager.syncLedgerText(readableText)
+                    documentsSyncManager.syncLedgerText(readableText, isTurkish = payload.isTurkish)
                 }
                 when (result) {
                     is DocumentSyncResult.Success -> {
@@ -863,8 +1116,9 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /**
-     * Automatically checks `Documents/` for a newer or externally updated `NotluHesap_Gecmis*.txt`
-     * file and merges any unseen records/groups/labels cleanly without user intervention.
+     * Automatically checks `Documents/` for a newer or externally updated ledger file
+     * (`NotluHesap_Gecmis*.txt` or `NoteCalculator_History*.txt`) and merges any unseen
+     * records/groups/labels cleanly without user intervention.
      */
     fun checkLatestDocumentsBackup(notifyIfImported: Boolean = true) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -912,6 +1166,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     private suspend fun performAutoImportLatestDocumentsLedger(notifyIfImported: Boolean) {
         autoImportMutex.withLock {
             runCatching {
+                val isTr = _isTurkishFlow.value
                 val latest = documentsSyncManager.readLatestLedgerText()
                 val dbHasDataBefore = repository.hasAnyPersistedData()
 
@@ -938,12 +1193,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
                     }
                 }
 
-                // 2. If Documents/NotluHesap_Gecmis.txt is missing/deleted on app open or resume,
-                //    immediately recreate it from the in-app Room database.
-                val hasLivePublicFile = documentsSyncManager.hasLiveDocumentsLedgerFile()
+                // 2. If the active-language ledger file in Documents/ is missing/deleted (or language changed)
+                //    on app open or resume, immediately recreate/rename it from the in-app Room database.
+                val hasLivePublicFile = documentsSyncManager.hasLiveDocumentsLedgerFile(isTurkish = isTr)
                 if (!hasLivePublicFile && repository.hasAnyPersistedData()) {
-                    val readableText = repository.exportReadableText(isTurkish = isAppTurkish())
-                    val result = documentsSyncManager.syncLedgerText(readableText)
+                    val readableText = repository.exportReadableText(isTurkish = isTr)
+                    val result = documentsSyncManager.syncLedgerText(readableText, isTurkish = isTr)
                     if (result is DocumentSyncResult.Success) {
                         _uiState.update {
                             it.copy(
@@ -962,7 +1217,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         val labels: List<LabelArchiveEntity>,
         val groups: List<HistoryGroupEntity>,
         val groupItems: List<HistoryGroupItemEntity>,
-        val categoryOverrides: List<UserCategoryOverrideEntity>
+        val categoryOverrides: List<UserCategoryOverrideEntity>,
+        val isTurkish: Boolean
     )
 
     private fun matchesHistorySearch(item: HistoryEntity, query: String): Boolean =
@@ -1078,6 +1334,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 showDeletedHistory = true,
+                deletedSearchQuery = "",
+                deletedDateFilter = HistoryDateFilter(),
                 showLabelArchive = false,
                 detailTokenId = null,
                 editingNoteTokenId = null
@@ -1086,7 +1344,14 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun closeDeletedHistory() {
-        _uiState.update { it.copy(showDeletedHistory = false) }
+        _deletedVisibleLimit.value = DELETED_PAGE_SIZE
+        _uiState.update {
+            it.copy(
+                showDeletedHistory = false,
+                deletedSearchQuery = "",
+                deletedDateFilter = HistoryDateFilter()
+            )
+        }
     }
 
     fun openHistoryFilteredByLabel(label: String) {
@@ -2007,7 +2272,8 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
             state.copy(
                 proportionResult = propRes,
                 downloadResult = dlRes,
-                unitPriceResult = upRes
+                unitPriceResult = upRes,
+                documentSyncLocation = DocumentsSyncManager.publicLocationLabel(isTurkish)
             )
         }
     }
@@ -2342,6 +2608,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun openAutoCategory(categoryId: String) {
+        _categoryDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update {
             it.copy(
                 historyTab = HistoryTab.CATEGORIES,
@@ -2351,10 +2618,12 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun closeAutoCategoryDetail() {
+        _categoryDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(selectedAutoCategoryId = null) }
     }
 
     fun openHistoryGroup(groupUuid: String) {
+        _groupDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update {
             it.copy(
                 historyTab = HistoryTab.GROUPS,
@@ -2364,6 +2633,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun closeHistoryGroupDetail() {
+        _groupDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(selectedGroupUuid = null) }
     }
 
@@ -2470,17 +2740,38 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateHistorySearch(query: String) {
         _historyVisibleLimit.value = HISTORY_PAGE_SIZE
+        _categoryDetailVisibleLimit.value = HISTORY_PAGE_SIZE
+        _groupDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(historySearchQuery = query) }
     }
 
     fun updateHistoryDateFilter(filter: HistoryDateFilter) {
         _historyVisibleLimit.value = HISTORY_PAGE_SIZE
+        _categoryDetailVisibleLimit.value = HISTORY_PAGE_SIZE
+        _groupDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(historyDateFilter = filter) }
     }
 
     fun clearHistoryDateFilter() {
         _historyVisibleLimit.value = HISTORY_PAGE_SIZE
+        _categoryDetailVisibleLimit.value = HISTORY_PAGE_SIZE
+        _groupDetailVisibleLimit.value = HISTORY_PAGE_SIZE
         _uiState.update { it.copy(historyDateFilter = HistoryDateFilter()) }
+    }
+
+    fun updateDeletedSearch(query: String) {
+        _deletedVisibleLimit.value = DELETED_PAGE_SIZE
+        _uiState.update { it.copy(deletedSearchQuery = query) }
+    }
+
+    fun updateDeletedDateFilter(filter: HistoryDateFilter) {
+        _deletedVisibleLimit.value = DELETED_PAGE_SIZE
+        _uiState.update { it.copy(deletedDateFilter = filter) }
+    }
+
+    fun clearDeletedDateFilter() {
+        _deletedVisibleLimit.value = DELETED_PAGE_SIZE
+        _uiState.update { it.copy(deletedDateFilter = HistoryDateFilter()) }
     }
 
     fun softDeleteHistoryEntry(entry: HistoryEntity) {
@@ -2508,7 +2799,7 @@ class CalculatorViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     suspend fun buildReadableTextBackup(): String =
-        repository.exportReadableText(isTurkish = isAppTurkish())
+        repository.exportReadableText(isTurkish = _isTurkishFlow.value)
 
     private fun recomputeState(
         state: CalculatorUiState,

@@ -53,6 +53,60 @@ data class HistoryDateFilter(
         return true
     }
 
+    /**
+     * Matches a deleted history record if EITHER its original creation timestamp OR its deletion
+     * timestamp satisfies the selected date filter.
+     */
+    fun matchesDeletedEntry(
+        createdAtMillis: Long,
+        deletedAtMillis: Long?,
+        reusableCal: Calendar
+    ): Boolean {
+        if (!isActive) return true
+        if (matchesTimestamp(createdAtMillis, reusableCal)) return true
+        return deletedAtMillis != null && matchesTimestamp(deletedAtMillis, reusableCal)
+    }
+
+    /**
+     * Converts contiguous date filters (`year`, `year + month`, or `year + month + day`) into an
+     * exact half-open `[startMillis, endMillisExclusive)` epoch range so SQLite can resolve the
+     * filter via its composite timestamp index without scanning unrelated years/months.
+     * Returns `null` for non-contiguous filters (e.g. month-only or day-only across all years).
+     */
+    fun toContiguousMillisRange(timeZone: TimeZone = TimeZone.getDefault()): Pair<Long, Long>? {
+        val y = year ?: return null
+        val m = month
+        val d = day
+        if (m == null && d != null) return null
+        if (m != null && m !in 1..12) return null
+        if (d != null && d !in 1..31) return null
+
+        val cal = Calendar.getInstance(timeZone).apply {
+            clear()
+            set(Calendar.MILLISECOND, 0)
+        }
+        return when {
+            m == null -> {
+                cal.set(y, Calendar.JANUARY, 1, 0, 0, 0)
+                val start = cal.timeInMillis
+                cal.add(Calendar.YEAR, 1)
+                start to cal.timeInMillis
+            }
+            d == null -> {
+                cal.set(y, m - 1, 1, 0, 0, 0)
+                val start = cal.timeInMillis
+                cal.add(Calendar.MONTH, 1)
+                start to cal.timeInMillis
+            }
+            else -> {
+                cal.set(y, m - 1, d, 0, 0, 0)
+                val start = cal.timeInMillis
+                cal.add(Calendar.DAY_OF_MONTH, 1)
+                start to cal.timeInMillis
+            }
+        }
+    }
+
     companion object {
         const val BASE_HISTORY_YEAR = 2026
 
@@ -264,6 +318,8 @@ data class CalculatorUiState(
     val assigningEntryUuid: String? = null,
     val showLabelArchive: Boolean = false,
     val showDeletedHistory: Boolean = false,
+    val deletedSearchQuery: String = "",
+    val deletedDateFilter: HistoryDateFilter = HistoryDateFilter(),
     val categoryPickerTarget: CategoryPickerTarget? = null,
     val documentSyncLocation: String = DocumentsSyncManager.PUBLIC_LOCATION_LABEL,
     val lastDocumentSyncMillis: Long? = null,

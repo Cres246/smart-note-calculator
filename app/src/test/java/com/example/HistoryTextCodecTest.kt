@@ -616,4 +616,45 @@ class HistoryTextCodecTest {
         assertEquals(2, decodedEn.categoryOverrides.size)
         assertEquals("gifts_family", decodedEn.categoryOverrides[0].categoryId)
     }
+
+    @Test
+    fun localizedFilenamesAndGenericTitlesAdaptCleanlyBetweenEnglishAndTurkish() {
+        assertEquals("NotluHesap_Gecmis.txt", com.example.data.DocumentsSyncManager.syncFileName(isTurkish = true))
+        assertEquals("NoteCalculator_History.txt", com.example.data.DocumentsSyncManager.syncFileName(isTurkish = false))
+        assertEquals("Documents/NotluHesap_Gecmis.txt", com.example.data.DocumentsSyncManager.publicLocationLabel(isTurkish = true))
+        assertEquals("Documents/NoteCalculator_History.txt", com.example.data.DocumentsSyncManager.publicLocationLabel(isTurkish = false))
+        assertEquals("NotluHesap_Gecmis_20261212_1500.txt", com.example.data.DocumentsSyncManager.exportFileName("20261212_1500", isTurkish = true))
+        assertEquals("NoteCalculator_History_20261212_1500.txt", com.example.data.DocumentsSyncManager.exportFileName("20261212_1500", isTurkish = false))
+
+        // Cross-language file discovery recognizes BOTH TR and EN primary, indexed, and timestamped backups
+        assertTrue(com.example.data.DocumentsSyncManager.isLedgerFileName("NotluHesap_Gecmis.txt"))
+        assertTrue(com.example.data.DocumentsSyncManager.isLedgerFileName("NotluHesap_Gecmis_20261212_1500.txt"))
+        assertTrue(com.example.data.DocumentsSyncManager.isLedgerFileName("NoteCalculator_History.txt"))
+        assertTrue(com.example.data.DocumentsSyncManager.isLedgerFileName("NoteCalculator_History_20261212_1500.txt"))
+        assertFalse(com.example.data.DocumentsSyncManager.isLedgerFileName("random_notes.txt"))
+        assertTrue(com.example.data.DocumentsSyncManager.isPrimaryOrIndexedSyncFileName("NoteCalculator_History (1).txt"))
+        assertTrue(com.example.data.DocumentsSyncManager.isPrimaryOrIndexedSyncFileName("NotluHesap_Gecmis (2).txt"))
+        assertFalse(com.example.data.DocumentsSyncManager.isPrimaryOrIndexedSyncFileName("NoteCalculator_History_20261212_1500.txt"))
+
+        // Generic "Hesaplama" stored in Room exports as "Calculation" in English (and vice versa)
+        val trUntitled = HistoryEntity(
+            id = 1L,
+            uuid = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+            category = HistoryCategory.CALC,
+            title = "Hesaplama",
+            tokensJson = BackupJsonCodec.encodeTokens(listOf(ExprToken.NumberToken(1L, "42"))),
+            expressionPreview = "42",
+            canonicalResult = "42",
+            displayResult = "42",
+            createdAtMillis = 1795800270000L
+        )
+        val enExport = HistoryTextCodec.encodeLedgerText(listOf(trUntitled), isTurkish = false)
+        assertTrue(enExport.contains("| Calc | Calculation"))
+        assertFalse(enExport.contains("Hesaplama"))
+
+        val enUntitled = trUntitled.copy(title = "Calculation")
+        val trExport = HistoryTextCodec.encodeLedgerText(listOf(enUntitled), isTurkish = true)
+        assertTrue(trExport.contains("| Hesap | Hesaplama"))
+        assertFalse(trExport.contains("| Calculation"))
+    }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## v2.0.8
+- **Main-Calculator Category Picker & Direct History Transfer:** Removed accidental tap-to-change-category triggers from History cards so tapping anywhere on a history note transfers directly into the calculator; added direct one-tap category switching on the category emoji in both Smart Flow and Ledger List modes on the main calculator LCD.
+- **Deleted Notes Search & Date Filter + High-Volume SQL Pagination:** Added search and date filtering (matching either creation or deletion dates) inside the Deleted Notes modal; upgraded History and Deleted pipelines to SQL `LIMIT` progressive windowing (`120`/`100`), composite-index date-range pushdown, lightweight SQL distinct-year/count queries, lazy `Groups` tab collection, and progressive windowing on Category and Group detail views.
+- **Bilingual History Backup Filenames & Contents:** Localized both the auto-synced and manually exported ledger files (`Documents/NoteCalculator_History.txt` in English, `Documents/NotluHesap_Gecmis.txt` in Turkish) with in-place rename on language change, normalized default titles (`Calculation`/`Hesaplama`), and seamless cross-language auto-discovery.
+- **LCD Monochrome Polish:** Matched the LCD `=` indicator color directly to the empty-state `0` monochrome ink (`CasioLcdInk` at 56% alpha).
+
 ## v2.0.7
 - **Memory & APK Size Optimization:** Moved all 10 raster textures and key atlases to `res/drawable-nodpi/` and converted artwork to high-fidelity/lossless WebP (81% drawable size reduction; prevents 3×–4× density upscaling on high-DPI phones and eliminates GPU texture limit risks). Scientific atlas cropping is now dynamically derived from bitmap dimensions.
 - **Transactional Persistence & Custom Category Backup:** Wrapped multi-step `HistoryRepository` mutations (group create/update, backup import, label backfill, category override saves) in atomic Room transactions; added lossless export/import of custom category overrides (`CUSTOM CATEGORIES` / `ÖZEL KATEGORİLER`) in `Documents/NotluHesap_Gecmis.txt`.

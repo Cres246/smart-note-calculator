@@ -361,6 +361,54 @@ class HistoryLedgerAggregator(
         return false
     }
 
+    /**
+     * Checks whether [entry] belongs to [categoryId] using the shared LRU parsed cache
+     * WITHOUT formatting dates or allocating a [HistoryCardUiModel] for non-matching rows.
+     */
+    fun entryMatchesCategory(
+        entry: HistoryEntity,
+        categoryId: String,
+        engine: NoteCategorizerEngine,
+        overrides: Map<String, String>,
+        isTurkish: Boolean
+    ): Boolean {
+        if (categoryId.isBlank() || entry.category != HistoryCategory.CALC) return false
+        val parsed = getOrParse(entry, engine, overrides, isTurkish)
+        if (parsed.primaryCategoryId == categoryId) return true
+        for (tok in parsed.tokens) {
+            if (tok is FormattedHistoryToken.NumberItem && tok.categoryId == categoryId) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Filters soft-deleted entries by optional text query and optional date filter (matching either
+     * creation date or deletion date), reusing the shared LRU parsed cache.
+     */
+    fun filterDeletedEntries(
+        entries: List<HistoryEntity>,
+        query: String,
+        dateFilter: HistoryDateFilter,
+        engine: NoteCategorizerEngine,
+        overrides: Map<String, String>,
+        isTurkish: Boolean,
+        timeZone: java.util.TimeZone = java.util.TimeZone.getDefault()
+    ): List<HistoryEntity> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty() && !dateFilter.isActive) return entries
+        val cal = if (dateFilter.isActive) Calendar.getInstance(timeZone) else null
+        return entries.filter { item ->
+            val dateOk = cal == null || dateFilter.matchesDeletedEntry(
+                createdAtMillis = item.createdAtMillis,
+                deletedAtMillis = item.deletedAtMillis,
+                reusableCal = cal
+            )
+            dateOk && (trimmed.isEmpty() || matchesHistorySearch(item, trimmed, engine, overrides, isTurkish))
+        }
+    }
+
     fun buildAutoCategorySummaries(
         entries: List<HistoryEntity>,
         isTurkish: Boolean,

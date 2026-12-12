@@ -335,10 +335,12 @@ fun DeskWorkspaceScreen(
         }
     }
 
-    val onTriggerExportBackup = remember(exportBackupLauncher) {
+    val onTriggerExportBackup = remember(exportBackupLauncher, isTurkishLocale) {
         {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-            exportBackupLauncher.launch("NotluHesap_Gecmis_$stamp.txt")
+            exportBackupLauncher.launch(
+                com.example.data.DocumentsSyncManager.exportFileName(stamp, isTurkishLocale)
+            )
         }
     }
 
@@ -1074,7 +1076,11 @@ fun DeskWorkspaceScreen(
                 exit = fadeOut(tween(120)),
                 modifier = Modifier.fillMaxSize()
             ) {
-                DeletedHistoryHost(viewModel = viewModel)
+                DeletedHistoryHost(
+                    viewModel = viewModel,
+                    searchQuery = state.deletedSearchQuery,
+                    dateFilter = state.deletedDateFilter
+                )
             }
 
             // 6c. DEDICATED GROUP CREATE / EDIT MODAL ("Yeni Grup" / "Grubu Düzenle")
@@ -1179,6 +1185,7 @@ private fun HistoryNotebookHost(
     val historyCardModels by viewModel.historyCardModels.collectAsStateWithLifecycle()
     val hasMoreHistoryEntries by viewModel.hasMoreHistoryEntries.collectAsStateWithLifecycle()
     val deletedCount by viewModel.deletedHistoryCount.collectAsStateWithLifecycle()
+    val groupsCount by viewModel.activeGroupsCount.collectAsStateWithLifecycle()
     val autoCategoriesBox: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.AutoCategorySummary> =
         if (activeTab == HistoryTab.CATEGORIES) {
             viewModel.autoCategorySummariesBox.collectAsStateWithLifecycle().value
@@ -1191,12 +1198,29 @@ private fun HistoryNotebookHost(
         } else {
             com.example.ui.viewmodel.ImmutableListBox()
         }
-    val groupsBox by viewModel.historyGroupSummariesBox.collectAsStateWithLifecycle()
+    val hasMoreCategoryEntries: Boolean =
+        if (activeTab == HistoryTab.CATEGORIES && selectedAutoCategoryId != null) {
+            viewModel.hasMoreCategoryEntries.collectAsStateWithLifecycle().value
+        } else {
+            false
+        }
+    val groupsBox: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryGroupSummary> =
+        if (activeTab == HistoryTab.GROUPS) {
+            viewModel.historyGroupSummariesBox.collectAsStateWithLifecycle().value
+        } else {
+            com.example.ui.viewmodel.ImmutableListBox()
+        }
     val selectedGroupCardModels: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryCardUiModel> =
         if (activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
             viewModel.selectedGroupCardModels.collectAsStateWithLifecycle().value
         } else {
             com.example.ui.viewmodel.ImmutableListBox()
+        }
+    val hasMoreGroupEntries: Boolean =
+        if (activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
+            viewModel.hasMoreGroupEntries.collectAsStateWithLifecycle().value
+        } else {
+            false
         }
     val availableYears by viewModel.availableHistoryYears.collectAsStateWithLifecycle()
     val selectedAutoCategory = remember(autoCategoriesBox, selectedAutoCategoryId) {
@@ -1210,11 +1234,6 @@ private fun HistoryNotebookHost(
         if (selectedGroupUuid == null) null else groupsBox.items.firstOrNull { it.group.uuid == selectedGroupUuid }
     }
     val onOpenCreateGroup = remember(viewModel) { { viewModel.openCreateGroupModal() } }
-    val onChangeNoteCategory = remember(viewModel) {
-        { noteLabel: String, currentCategoryId: String ->
-            viewModel.openCategoryPicker(noteLabel, currentCategoryId, tokenId = null)
-        }
-    }
     val onAssignEntry = remember(viewModel) {
         { entry: com.example.data.HistoryEntity -> viewModel.openAssignEntryToGroupsModal(entry.uuid) }
     }
@@ -1228,6 +1247,7 @@ private fun HistoryNotebookHost(
         selectedAutoCategory = selectedAutoCategory,
         selectedAutoCategoryEntriesBox = selectedAutoCategoryCardModels,
         groupsBox = groupsBox,
+        groupsCount = groupsCount,
         selectedGroup = selectedGroup,
         selectedGroupEntriesBox = selectedGroupCardModels,
         activeTab = activeTab,
@@ -1242,7 +1262,6 @@ private fun HistoryNotebookHost(
         onSelectTab = viewModel::selectHistoryTab,
         onOpenAutoCategory = viewModel::openAutoCategory,
         onCloseAutoCategoryDetail = viewModel::closeAutoCategoryDetail,
-        onChangeNoteCategory = onChangeNoteCategory,
         onOpenCreateGroup = onOpenCreateGroup,
         onOpenGroup = viewModel::openHistoryGroup,
         onCloseGroupDetail = viewModel::closeHistoryGroupDetail,
@@ -1259,6 +1278,10 @@ private fun HistoryNotebookHost(
         isHistoryActive = isHistoryActive,
         hasMoreEntries = hasMoreHistoryEntries,
         onLoadMoreEntries = viewModel::loadMoreHistory,
+        hasMoreCategoryEntries = hasMoreCategoryEntries,
+        onLoadMoreCategoryEntries = viewModel::loadMoreCategoryDetail,
+        hasMoreGroupEntries = hasMoreGroupEntries,
+        onLoadMoreGroupEntries = viewModel::loadMoreGroupDetail,
         listState = listState,
         categoriesListState = categoriesListState,
         categoryDetailListState = categoryDetailListState,
@@ -1342,13 +1365,24 @@ private fun CategoryPickerHost(
 }
 
 @Composable
-private fun DeletedHistoryHost(viewModel: CalculatorViewModel) {
+private fun DeletedHistoryHost(
+    viewModel: CalculatorViewModel,
+    searchQuery: String,
+    dateFilter: HistoryDateFilter
+) {
     val deletedCardModels by viewModel.deletedHistoryCardModels.collectAsStateWithLifecycle()
-    val totalDeletedCount by viewModel.deletedHistoryCount.collectAsStateWithLifecycle()
+    val matchingDeletedCount by viewModel.filteredDeletedHistoryCount.collectAsStateWithLifecycle()
     val hasMoreDeletedEntries by viewModel.hasMoreDeletedEntries.collectAsStateWithLifecycle()
+    val availableDeletedYears by viewModel.availableDeletedYears.collectAsStateWithLifecycle()
     DeletedHistoryModal(
         entriesBox = deletedCardModels,
-        totalDeletedCount = totalDeletedCount,
+        totalDeletedCount = matchingDeletedCount,
+        searchQuery = searchQuery,
+        dateFilter = dateFilter,
+        availableYears = availableDeletedYears,
+        onSearchChange = viewModel::updateDeletedSearch,
+        onUpdateDateFilter = viewModel::updateDeletedDateFilter,
+        onClearDateFilter = viewModel::clearDeletedDateFilter,
         hasMoreEntries = hasMoreDeletedEntries,
         onLoadMoreEntries = viewModel::loadMoreDeleted,
         onRestoreEntry = viewModel::restoreHistoryEntry,

@@ -54,8 +54,8 @@ Smart Note Calculator is an offline-first Android application built with **Kotli
   - All raster artwork lives in `res/drawable-nodpi/` encoded as high-fidelity/lossless WebP so Android never density-upscales 2K textures 3×–4× on high-DPI phones, keeping bitmap RAM low (~28 MB) and eliminating `GL_MAX_TEXTURE_SIZE` crashes.
 - **High-Volume Ledger Performance (`HistoryLedgerAggregator.kt`, `HistoryNotebookSurface.kt`, `DeletedHistoryModal.kt`):**
   - Modular UI split across `HistoryNotebookSurface`, `HistoryNotebookCards`, `HistoryDateFilterDialog`, `CalculatorUiModels`, and `HistoryLedgerAggregator`.
-  - Shared 4,096-entry epoch-backed LRU cache eliminates duplicate JSON decoding across History cards, cached search (`120 ms` debounce), Auto-Categories, and Label Archive.
-  - Seamless progressive windowing (`120` history / `100` deleted cards per step), lazy tab-scoped flow collection, split `plain`/`labeled` `LazyColumn` `contentType` pools, and SQL `SELECT COUNT(*)` / `SELECT EXISTS(...)` queries keep 10,000+ record archives instantaneous.
+  - Shared 4,096-entry epoch-backed LRU cache eliminates duplicate JSON decoding across History cards, Deleted Notes search, cached search (`120 ms` debounce), Auto-Categories, and Label Archive.
+  - SQL-windowed progressive pagination (`LIMIT 120` active / `LIMIT 100` deleted, expanding on scroll) paired with composite-index date-range pushdown (`toContiguousMillisRange`), lightweight `SELECT COUNT(*)` & distinct-year SQL queries, strictly lazy tab-scoped flow collection (`Categories` and `Groups` tabs never scan full history when viewing `All Notes`), progressive windowing on Category/Group detail views, and split `plain`/`labeled` `LazyColumn` `contentType` pools keep 10,000+ record active and deleted archives instantaneous.
 
 ---
 
@@ -67,7 +67,7 @@ Smart Note Calculator is an offline-first Android application built with **Kotli
   - All multi-step mutations (`createGroup`, `updateGroup`, `saveUserCategoryOverride`, `backfillLabelsFromHistory`, `mergeImportedRecords`) run inside atomic Room transactions via `TransactionRunner`.
 - **Hardened Codecs (`BackupJsonCodec.kt`, `HistoryTextCodec.kt`):**
   - Zero-dependency RFC-8259 JSON parser with UTF-8 BOM support, bounds checks, strict number/unicode validation, and a `128`-level nesting guard against stack overflow.
-  - Human-readable, lossless UTF-8 text ledger (`Documents/NotluHesap_Gecmis.txt`) encoding active records, soft-deleted records, groups, label archive, and custom category overrides (`CUSTOM CATEGORIES` / `ÖZEL KATEGORİLER`).
+  - Human-readable, lossless UTF-8 text ledger localized by active language (`Documents/NotluHesap_Gecmis.txt` in Turkish, `Documents/NoteCalculator_History.txt` in English) encoding active records, soft-deleted records, groups, label archive, and custom category overrides (`CUSTOM CATEGORIES` / `ÖZEL KATEGORİLER`).
 - **Zero-Permission Sync & Recovery (`DocumentsSyncManager.kt`):**
-  - Continuously writes updates with adaptive debounce (`450 / 900 / 1500 ms`) via Scoped Storage `MediaStore.Files` (API 29+) or app-scoped external Documents (API 24–28).
-  - Auto-discovers and imports existing backups on startup/resume before write-sync starts, pairs with explicit Android Auto Backup & Device Transfer rules (`backup_rules.xml`, `data_extraction_rules.xml`), and provides one-tap SAF export/restore opening directly into `Documents/`.
+  - Continuously writes updates with adaptive debounce (`450 / 900 / 1500 ms`) via Scoped Storage `MediaStore.Files` (API 29+, renaming in place on language switch) or app-scoped external Documents (API 24–28).
+  - Auto-discovers and imports existing backups in either language (`NotluHesap_Gecmis*.txt` or `NoteCalculator_History*.txt`) on startup/resume before write-sync starts, pairs with explicit Android Auto Backup & Device Transfer rules (`backup_rules.xml`, `data_extraction_rules.xml`), and provides one-tap SAF export/restore opening directly into `Documents/`.
