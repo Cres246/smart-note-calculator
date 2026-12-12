@@ -1177,11 +1177,27 @@ private fun HistoryNotebookHost(
     modifier: Modifier = Modifier
 ) {
     val historyCardModels by viewModel.historyCardModels.collectAsStateWithLifecycle()
+    val hasMoreHistoryEntries by viewModel.hasMoreHistoryEntries.collectAsStateWithLifecycle()
     val deletedCount by viewModel.deletedHistoryCount.collectAsStateWithLifecycle()
-    val autoCategoriesBox by viewModel.autoCategorySummariesBox.collectAsStateWithLifecycle()
-    val selectedAutoCategoryCardModels by viewModel.selectedAutoCategoryCardModels.collectAsStateWithLifecycle()
+    val autoCategoriesBox: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.AutoCategorySummary> =
+        if (activeTab == HistoryTab.CATEGORIES) {
+            viewModel.autoCategorySummariesBox.collectAsStateWithLifecycle().value
+        } else {
+            com.example.ui.viewmodel.ImmutableListBox()
+        }
+    val selectedAutoCategoryCardModels: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryCardUiModel> =
+        if (activeTab == HistoryTab.CATEGORIES && selectedAutoCategoryId != null) {
+            viewModel.selectedAutoCategoryCardModels.collectAsStateWithLifecycle().value
+        } else {
+            com.example.ui.viewmodel.ImmutableListBox()
+        }
     val groupsBox by viewModel.historyGroupSummariesBox.collectAsStateWithLifecycle()
-    val selectedGroupCardModels by viewModel.selectedGroupCardModels.collectAsStateWithLifecycle()
+    val selectedGroupCardModels: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryCardUiModel> =
+        if (activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
+            viewModel.selectedGroupCardModels.collectAsStateWithLifecycle().value
+        } else {
+            com.example.ui.viewmodel.ImmutableListBox()
+        }
     val availableYears by viewModel.availableHistoryYears.collectAsStateWithLifecycle()
     val selectedAutoCategory = remember(autoCategoriesBox, selectedAutoCategoryId) {
         if (selectedAutoCategoryId == null) {
@@ -1241,6 +1257,8 @@ private fun HistoryNotebookHost(
         onImportBackup = onImportBackup,
         onReturnToCalculator = onReturnToCalculator,
         isHistoryActive = isHistoryActive,
+        hasMoreEntries = hasMoreHistoryEntries,
+        onLoadMoreEntries = viewModel::loadMoreHistory,
         listState = listState,
         categoriesListState = categoriesListState,
         categoryDetailListState = categoryDetailListState,
@@ -1326,8 +1344,13 @@ private fun CategoryPickerHost(
 @Composable
 private fun DeletedHistoryHost(viewModel: CalculatorViewModel) {
     val deletedCardModels by viewModel.deletedHistoryCardModels.collectAsStateWithLifecycle()
+    val totalDeletedCount by viewModel.deletedHistoryCount.collectAsStateWithLifecycle()
+    val hasMoreDeletedEntries by viewModel.hasMoreDeletedEntries.collectAsStateWithLifecycle()
     DeletedHistoryModal(
         entriesBox = deletedCardModels,
+        totalDeletedCount = totalDeletedCount,
+        hasMoreEntries = hasMoreDeletedEntries,
+        onLoadMoreEntries = viewModel::loadMoreDeleted,
         onRestoreEntry = viewModel::restoreHistoryEntry,
         onDismiss = viewModel::closeDeletedHistory
     )

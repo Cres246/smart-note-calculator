@@ -32,6 +32,9 @@ import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -161,15 +164,36 @@ private val DeletedAtStyle = TextStyle(
 @Composable
 fun DeletedHistoryModal(
     entriesBox: ImmutableListBox<DeletedHistoryCardUiModel>,
+    totalDeletedCount: Int = entriesBox.items.size,
+    hasMoreEntries: Boolean = false,
+    onLoadMoreEntries: () -> Unit = {},
     onRestoreEntry: (HistoryEntity) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val entries = entriesBox.items
+    val effectiveTotalCount = maxOf(totalDeletedCount, entries.size)
     val density = LocalDensity.current
     val listState = rememberLazyListState()
     val backdropInteraction = remember { MutableInteractionSource() }
     val cardInteraction = remember { MutableInteractionSource() }
+
+    // Seamlessly expand progressive deleted-records window as the user scrolls down
+    val shouldLoadMore by remember(hasMoreEntries, entries.size, listState) {
+        derivedStateOf {
+            if (!hasMoreEntries || entries.isEmpty()) {
+                false
+            } else {
+                val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                lastVisible >= (entries.size - 20).coerceAtLeast(0)
+            }
+        }
+    }
+    LaunchedEffect(shouldLoadMore, entries.size) {
+        if (shouldLoadMore) {
+            onLoadMoreEntries()
+        }
+    }
 
     val linePxInt = remember(density) {
         with(density) { TargetModalLine.toPx() }.roundToInt().coerceAtLeast(18)
@@ -249,10 +273,10 @@ fun DeletedHistoryModal(
                     verticalAlignment = Alignment.Bottom
                 ) {
                     Text(
-                        text = if (entries.isEmpty()) {
+                        text = if (effectiveTotalCount == 0) {
                             stringResource(id = R.string.deleted_modal_title)
                         } else {
-                            stringResource(id = R.string.deleted_modal_title_count, entries.size)
+                            stringResource(id = R.string.deleted_modal_title_count, effectiveTotalCount)
                         },
                         style = ModalTitleStyle,
                         maxLines = 1,
@@ -297,6 +321,7 @@ fun DeletedHistoryModal(
                     val defaultTitle = stringResource(id = R.string.history_default_title)
                     val restoreCd = stringResource(id = R.string.cd_restore_note)
                     val restoreText = stringResource(id = R.string.deleted_modal_restore)
+                    val deletedAtPrefix = stringResource(id = R.string.deleted_modal_deleted_at, "")
                     LazyColumn(
                         state = listState,
                         modifier = Modifier
@@ -317,6 +342,7 @@ fun DeletedHistoryModal(
                                 defaultTitle = defaultTitle,
                                 restoreCd = restoreCd,
                                 restoreText = restoreText,
+                                deletedAtPrefix = deletedAtPrefix,
                                 onRestoreEntry = onRestoreEntry
                             )
                         }
@@ -361,6 +387,7 @@ private fun DeletedHistoryCard(
     defaultTitle: String,
     restoreCd: String,
     restoreText: String,
+    deletedAtPrefix: String,
     onRestoreEntry: (HistoryEntity) -> Unit
 ) {
     val entry = model.entry
@@ -492,7 +519,7 @@ private fun DeletedHistoryCard(
                 contentAlignment = Alignment.BottomStart
             ) {
                 Text(
-                    text = stringResource(id = R.string.deleted_modal_deleted_at, model.deletedLabel),
+                    text = deletedAtPrefix + model.deletedLabel,
                     style = DeletedAtStyle,
                     maxLines = 1
                 )

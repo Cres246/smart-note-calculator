@@ -139,6 +139,7 @@
     <string name="history_deleted_button">Silinenler</string>
     <string name="history_deleted_button_count">Silinenler (%1$d)</string>
     <string name="history_tool_export">Yedek Al</string>
+    <string name="history_tool_import">Yedek Yükle</string>
     <string name="history_search_placeholder">Ara...</string>
     <string name="history_date_filter_hint">Tarih gir</string>
     <string name="history_date_filter_title">Tarih Filtresi</string>

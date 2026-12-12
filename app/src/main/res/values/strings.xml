@@ -139,6 +139,7 @@
     <string name="history_deleted_button">Deleted</string>
     <string name="history_deleted_button_count">Deleted (%1$d)</string>
     <string name="history_tool_export">Backup</string>
+    <string name="history_tool_import">Restore</string>
     <string name="history_search_placeholder">Search...</string>
     <string name="history_date_filter_hint">Enter date</string>
     <string name="history_date_filter_title">Date Filter</string>
