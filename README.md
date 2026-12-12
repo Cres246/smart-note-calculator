@@ -11,9 +11,10 @@
 <br/>
 
 <a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.0.1/SmartNoteCalculator-v2.0.1-release.apk">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK_v2.0.1-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.0.1" height="48" />
+  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.0.1)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.0.1" height="64" />
 </a>
 
+<br/>
 <br/>
 
 <sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.1">Release v2.0.1 (Signed APK &amp; Source Code ZIP)</a></sub>
@@ -30,11 +31,12 @@
 
 ---
 
-- ✅ **Write notes right on your numbers** — never forget what an expense or total was for.
-- ✅ **Auto-sorts your notes** — groups groceries, bills, rent, and more automatically as you type.
-- ✅ **Never lose a calculation** — permanent history with search, custom folders, and auto-saved text backups.
-- ✅ **Feels like a real desk calculator** — swipe to flip into full scientific mode whenever you need it.
-- ✅ **Everyday helper tools included** — quick ratio, download time, and best unit-price comparisons.
+✅ **Write notes right on your numbers** — never forget what an expense or total was for.<br/>
+✅ **Auto-sorts your notes** — groups groceries, bills, rent, and more automatically as you type.<br/>
+✅ **Never lose a calculation** — permanent history with search, custom folders, and auto-saved backups.<br/>
+✅ **Warm, sunlit desk feel** — crafted to feel like jotting notes on real paper at your desk on a summer day.<br/>
+✅ **Everyday helper tools** — quick ratio, download time, and unit-price comparisons built in.<br/>
+✅ **Switch to scientific mode anytime** — flip into full scientific tools whenever you need them.
 
 ## Tech Highlights
 
