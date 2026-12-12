@@ -1,0 +1,300 @@
+{
+  "packId": "pack_05_finance_income_education",
+  "version": "1.0",
+  "entries": [
+    {
+      "categoryId": "finance",
+      "phrases": {
+        "tr": [
+          "kredi kartı", "kredi kartı borcu", "kart borcu", "kart ödemesi", "kart aidatı", "kart ekstresi", 
+          "hesap özeti", "asgari ödeme", "ekstre borcu", "ekstre ödemesi", "nakit avans", 
+          "taksitli nakit avans", "ek hesap", "esnek hesap", "kmh faizi", "kredi taksiti", "kredi ödemesi", 
+          "kredi borcu", "ihtiyaç kredisi", "tüketici kredisi", "ticari kredi", "esnaf kredisi", 
+          "öğrenim kredisi", "kyk borcu", "kyk ödemesi", "kredi yapılandırma", "borç yapılandırma", 
+          "borç ödeme", "borç kapatma", "borç verme", "elden borç", "arkadaştan borç", "emanet para", 
+          "açık hesap", "hesap işletim", "banka komisyonu", "banka masrafı", "havale ücreti", "eft ücreti", 
+          "fast transfer", "fast havale", "fast ücreti", "swift ücreti", "para transferi", "para yatırma", 
+          "para çekme", "atm çekim", "çek ödemesi", "banka çeki", "senet ödemesi", "çek senet", "icra borcu", 
+          "icra ödemesi", "haciz kaldırma", "kredi faizi", "gecikme faizi", "temerrüt faizi", 
+          "gelir vergisi", "kurumlar vergisi", "katma değer vergisi", "özel tüketim vergisi", 
+          "damga vergisi", "veraset vergisi", "intikal vergisi", "vergi borcu", "vergi ödemesi", 
+          "vergi cezası", "vergi dairesi", "gümrük vergisi", "gümrük harcı", "gümrük masrafı", 
+          "noter ücreti", "noter harcı", "noter masrafı", "vekalet ücreti", "avukatlık ücreti", 
+          "hukuk danışmanlığı", "dava masrafı", "dava harcı", "mahkeme harcı", "mahkeme masrafı", 
+          "arabuluculuk ücreti", "yeminli tercüme", "muhasebe ücreti", "mali müşavir", "defter tasdik", 
+          "e-fatura kontör", "ticaret odası", "oda aidatı", "bireysel emeklilik", "bes ödemesi", 
+          "bes katkı payı", "emeklilik fonu", "yatırım fonu", "fon alımı", "hisse fonu", "altın fonu", 
+          "döviz fonu", "para piyasası fonu", "hisse senedi", "hisse alımı", "borsa yatırım", "halka arz", 
+          "hazine bonosu", "devlet tahvili", "vadeli mevduat", "vadeli hesap", "kur korumalı", 
+          "döviz bürosu", "döviz alımı", "dolar alımı", "euro alımı", "sterlin alımı", "döviz kuru", 
+          "kur farkı", "gram altın", "çeyrek altın", "yarım altın", "tam altın", "cumhuriyet altını", 
+          "ata altını", "reşat altını", "has altın", "külçe altın", "altın alımı", "gram gümüş", 
+          "külçe gümüş", "gümüş alımı", "gümüş yatırım", "kripto para", "kripto alımı", "bitcoin alımı", 
+          "soğuk cüzdan", "hayat sigortası", "ferdi kaza sigortası", "işyeri sigortası", "sigorta primi", 
+          "sigorta poliçesi", "poliçe yenileme", "kasa kirası", "kiralık kasa", "nafaka ödemesi"
+        ],
+        "en": [
+          "credit card", "credit card bill", "credit card payment", "card payment", "card bill", "card fee", 
+          "annual fee", "debit card", "minimum payment", "statement balance", "cash advance", 
+          "cash withdrawal", "atm withdrawal", "atm fee", "bank fee", "account fee", "monthly bank fee", 
+          "overdraft fee", "wire fee", "wire transfer", "bank transfer", "money transfer", "ach transfer", 
+          "foreign transaction fee", "currency exchange", "exchange fee", "personal loan", "student loan", 
+          "business loan", "payday loan", "loan payment", "loan repayment", "debt payment", "debt payoff", 
+          "debt consolidation", "line of credit", "interest charge", "finance charge", "late interest", 
+          "credit check", "credit report", "credit monitoring", "income tax", "sales tax", 
+          "capital gains tax", "federal tax", "state tax", "estimated tax", "tax payment", "tax bill", 
+          "tax penalty", "tax prep", "tax preparation", "tax filing", "tax advisor", "customs duty", 
+          "customs fee", "import duty", "import tax", "brokerage fee", "trading fee", "advisory fee", 
+          "wealth management", "financial advisor", "accounting fee", "bookkeeping fee", "legal fee", 
+          "lawyer fee", "attorney fee", "retainer fee", "court fee", "filing fee", "notary fee", 
+          "power of attorney", "estate planning", "stock market", "stock purchase", "mutual fund", 
+          "index fund", "hedge fund", "money market", "treasury bill", "treasury bond", "savings bond", 
+          "pension fund", "pension plan", "pension contribution", "retirement fund", "retirement savings", 
+          "401k contribution", "ira contribution", "roth ira", "trust fund", "college fund", 
+          "emergency fund", "savings transfer", "bank deposit", "fixed deposit", "term deposit", 
+          "certificate of deposit", "gold bar", "gold coin", "gold bullion", "silver coin", "silver bar", 
+          "crypto purchase", "bitcoin purchase", "hardware wallet", "cold wallet", "gas fee", 
+          "life insurance", "term life", "whole life", "umbrella insurance", "disability insurance", 
+          "business insurance", "insurance premium", "insurance policy", "safe deposit box", "child support", 
+          "alimony payment", "debt collection", "wage garnishment", "bail bond", "amex bill", "visa bill", 
+          "mastercard bill"
+        ]
+      },
+      "prefix": {
+        "tr": [
+          "banka", "kredi", "borç", "taksit", "vergi", "havale", "ekstre", "faiz", "mevduat", "tasarruf", 
+          "birikim", "yatırım", "borsa", "hisse", "eurobond", "tahvil", "döviz", "dolar", "sterlin", 
+          "kripto", "bitcoin", "ethereum", "altcoin", "kuyumcu", "muhasebe", "maliye", "avukat", "noter", 
+          "vekalet", "icra", "haciz", "senet", "kefil", "gümrük", "stopaj", "sigorta", "poliçe", "veresiye", 
+          "komisyon", "finans", "finansman", "arabulucu", "mahkeme", "dava", "defterdarlık", "bilanço"
+        ],
+        "en": [
+          "bank", "banking", "loan", "debt", "credit", "installment", "instalment", "repayment", "payoff", 
+          "overdraft", "remittance", "savings", "investing", "investment", "investor", "portfolio", 
+          "brokerage", "treasury", "bullion", "forex", "crypto", "cryptocurrency", "bitcoin", "ethereum", 
+          "blockchain", "altcoin", "staking", "retirement", "annuity", "insurance", "accountant", 
+          "accounting", "bookkeeping", "bookkeeper", "attorney", "lawyer", "legal", "lawsuit", "notary", 
+          "notarization", "probate", "customs", "tariff", "alimony", "garnishment", "finance", "financial", 
+          "fiduciary", "taxation", "taxpayer", "bankruptcy", "insolvency", "escrow", "collateral", 
+          "arbitration", "litigation", "mediation", "actuary", "underwriting", "ledger"
+        ]
+      },
+      "exact": {
+        "tr": [
+          "kk", "eft", "iban", "atm", "kmh", "kdv", "ötv", "bes", "bist", "btc", "eth", "usdt", "usdc", 
+          "usd", "eur", "gbp", "chf", "altın", "altını", "euro", "eurosu", "repo", "bono", "swift", 
+          "kambiyo", "vergi", "harcı", "nafaka", "kasa"
+        ],
+        "en": [
+          "tax", "taxes", "irs", "hmrc", "vat", "gst", "eft", "ach", "atm", "iban", "swift", "apr", "apy", 
+          "ira", "401k", "roth", "etf", "etfs", "btc", "eth", "usdt", "usdc", "nft", "defi", "cpa", "stock", 
+          "stocks", "bond", "bonds", "gold", "usd", "eur", "gbp", "fx", "cd", "will", "fine", "fines", 
+          "bail", "lien", "levy"
+        ]
+      },
+      "brands": [
+        "ziraat bankası", "ziraat", "iş bankası", "işcep", "garanti bbva", "garanti bankası", 
+        "garanti yatırım", "garanti emeklilik", "yapı kredi", "akbank", "qnb finansbank", "finansbank", 
+        "enpara", "denizbank", "vakıfbank", "halkbank", "teb", "ing bank", "hsbc", "şekerbank", "odeabank", 
+        "fibabanka", "burgan bank", "kuveyt türk", "albaraka", "türkiye finans", "vakıf katılım", 
+        "ziraat katılım", "emlak katılım", "aktif bank", "n kolay", "papara", "tosla", "paycell", 
+        "param kart", "param pos", "ininal", "nays", "hadi kart", "sipay", "fups", "iyzico", "bkm express", 
+        "troy kart", "bonus kart", "maximum kart", "axess", "worldcard", "paraf", "bankkart", "midas", 
+        "btcturk", "paribu", "binance", "binance tr", "bitexen", "icrypex", "iş yatırım", "gedik yatırım", 
+        "info yatırım", "osmanlı yatırım", "aksigorta", "anadolu sigorta", "allianz", "axa sigorta", 
+        "sompo sigorta", "mapfre", "türkiye sigorta", "agesa", "avivasa", "anadolu hayat", "metlife", "gib", 
+        "interaktif vergi dairesi", "chase bank", "chase sapphire", "chase freedom", "bank of america", 
+        "bofa", "wells fargo", "citibank", "citi", "capital one", "goldman sachs", "morgan stanley", 
+        "jpmorgan", "us bank", "pnc bank", "td bank", "truist", "ally bank", "ally invest", "sofi", 
+        "chime bank", "marcus bank", "discover card", "discover bank", "american express", "amex", "visa", 
+        "mastercard", "paypal", "venmo", "cash app", "zelle", "wise transfer", "transferwise", "revolut", 
+        "monzo", "starling bank", "n26", "bunq", "klarna", "affirm payment", "affirm loan", "afterpay", 
+        "stripe", "western union", "moneygram", "remitly", "xoom", "barclays", "lloyds bank", "natwest", 
+        "santander", "halifax", "nationwide", "deutsche bank", "commerzbank", "bnp paribas", "rbc", 
+        "scotiabank", "bmo", "cibc", "vanguard", "fidelity", "charles schwab", "robinhood", "webull", 
+        "etrade", "interactive brokers", "td ameritrade", "betterment", "wealthfront", "acorns invest", 
+        "coinbase", "kraken", "gemini crypto", "gemini exchange", "crypto.com", "ledger wallet", "trezor", 
+        "metamask", "turbotax", "h&r block", "credit karma", "experian", "equifax", "transunion", 
+        "prudential", "northwestern mutual", "new york life", "lemonade insurance", "docusign", "legalzoom"
+      ]
+    },
+    {
+      "categoryId": "income",
+      "phrases": {
+        "tr": [
+          "aylık maaş", "net maaş", "brüt maaş", "maaş ödemesi", "maaş yattı", "emekli maaşı", 
+          "işsizlik maaşı", "staj maaşı", "staj ücreti", "performans primi", "satış primi", 
+          "bayram ikramiyesi", "yılbaşı ikramiyesi", "emekli ikramiyesi", "maaş avansı", "fazla mesai", 
+          "mesai ücreti", "ek ders", "ek ders ücreti", "nöbet ücreti", "döner sermaye", "kıdem tazminatı", 
+          "ihbar tazminatı", "rapor parası", "doğum parası", "süt parası", "çocuk yardımı", "aile yardımı", 
+          "devlet desteği", "ek gelir", "yan gelir", "pasif gelir", "proje geliri", "proje ödemesi", 
+          "danışmanlık geliri", "danışmanlık ücreti", "telif ücreti", "telif geliri", "reklam geliri", 
+          "yayın geliri", "satış geliri", "ürün satışı", "ikinci el satış", "günlük ciro", "aylık ciro", 
+          "kasa geliri", "komisyon geliri", "hak ediş", "alacak tahsilatı", "borç tahsilatı", "kira geliri", 
+          "kira tahsilatı", "temettü geliri", "kar payı", "kâr payı", "faiz geliri", "mevduat faizi", 
+          "kur kazancı", "borsa kazancı", "hisse satışı", "altın satışı", "kripto kazancı", "staking geliri", 
+          "kyk bursu", "eğitim bursu", "burs ödemesi", "para iadesi", "vergi iadesi", "kdv iadesi", 
+          "ürün iadesi", "iptal iadesi", "harcama iadesi", "masraf iadesi", "nakit iade", "geri ödeme", 
+          "puan kazanımı", "ödül parası", "çekiliş kazancı", "bahis kazancı", "nafaka geliri", 
+          "aile desteği", "serbest çalışma", "haftalık ücret", "günlük yevmiye", "yemek yardımı", 
+          "yol yardımı", "prim ödemesi"
+        ],
+        "en": [
+          "monthly salary", "net salary", "gross salary", "net pay", "net income", "take home pay", 
+          "pay check", "pay stub", "direct deposit", "overtime pay", "holiday pay", "sick pay", "back pay", 
+          "severance pay", "hazard pay", "shift differential", "annual bonus", "signing bonus", 
+          "performance bonus", "year end bonus", "sales commission", "commission earned", "tips earned", 
+          "tip income", "side hustle", "side income", "extra income", "passive income", "freelance income", 
+          "freelance pay", "client payment", "project payment", "consulting fee", "consulting income", 
+          "contract work", "gig income", "side gig", "uber earnings", "doordash pay", "ad revenue", 
+          "sponsorship income", "affiliate income", "royalty income", "book royalties", "sales revenue", 
+          "product sales", "online sales", "ebay sale", "marketplace sale", "garage sale", "business income", 
+          "business revenue", "daily sales", "rental income", "rent received", "dividend income", 
+          "dividend payout", "interest income", "interest earned", "savings interest", "capital gain", 
+          "capital gains", "stock sale", "crypto profit", "staking rewards", "profit sharing", 
+          "pension income", "retirement payout", "social security", "unemployment benefit", 
+          "disability benefit", "maternity pay", "paternity pay", "child benefit", "stimulus check", 
+          "tax refund", "vat refund", "cash refund", "product refund", "order refund", 
+          "expense reimbursement", "travel reimbursement", "cash back", "cashback reward", 
+          "credit card reward", "sign up bonus", "referral bonus", "prize money", "lottery win", 
+          "gambling winnings", "research grant", "study grant", "government grant", "pell grant", 
+          "scholarship award", "alimony received", "debt repaid", "money owed", "loan repaid", "gift money"
+        ]
+      },
+      "prefix": {
+        "tr": [
+          "maaş", "ikramiye", "avans", "mesai", "yevmiye", "harcırah", "yolluk", "tazminat", "hakediş", 
+          "tahsilat", "alacak", "ciro", "hasılat", "temettü", "burs", "telif", "sponsorluk", "miras", 
+          "cashback", "gelir", "kazanç", "gündelik", "ücret"
+        ],
+        "en": [
+          "salary", "salaries", "paycheck", "paycheque", "paystub", "payroll", "payday", "income", 
+          "earnings", "revenue", "turnover", "proceeds", "bonus", "bonuses", "stipend", "scholarship", 
+          "fellowship", "dividend", "royalty", "royalties", "refund", "reimbursement", "rebate", "cashback", 
+          "payout", "windfall", "inheritance", "freelance", "freelancing", "receivable", "severance", 
+          "unemployment", "profit", "winnings", "monetization", "compensation", "remuneration"
+        ]
+      },
+      "exact": {
+        "tr": [
+          "prim", "primi", "primler", "iade", "iadesi", "iadeler", "kâr", "kârı", "ekders", "yatan", "gelen"
+        ],
+        "en": [
+          "wage", "wages", "earn", "earned", "sold", "sale", "sales", "grant", "grants", "roi", "yield", 
+          "perk", "perks"
+        ]
+      },
+      "brands": [
+        "upwork", "fiverr", "bionluk", "armut kazanç", "freelancer.com", "toptal", "99designs", "deel", 
+        "remote.com", "payoneer", "gusto", "adp payroll", "workday", "google adsense", "adsense", 
+        "youtube adsense", "app store connect", "google play console", "gumroad", "lemon squeezy", 
+        "shopify payout", "etsy payout", "amazon associates", "sahibinden satış", "dolap kazanç", 
+        "gardrops kazanç", "letgo satış", "rakuten cashback", "ibotta", "honey cashback", "topcashback", 
+        "fetch rewards", "swagbucks", "kyk burs", "tübitak burs", "tev burs"
+      ]
+    },
+    {
+      "categoryId": "education",
+      "phrases": {
+        "tr": [
+          "okul taksiti", "okul ücreti", "okul kaydı", "okul harcı", "okul alışverişi", "okul malzemesi", 
+          "okul çantası", "beslenme çantası", "okul forması", "okul gezisi", "özel okul", "devlet okulu", 
+          "yaz okulu", "üniversite harcı", "dönem harcı", "yüksek lisans", "doktora harcı", "etüt merkezi", 
+          "özel ders", "matematik dersi", "fizik dersi", "kimya dersi", "ingilizce dersi", "ingilizce kursu", 
+          "dil kursu", "almanca kursu", "yazılım kursu", "kodlama kursu", "online kurs", "eğitim programı", 
+          "sertifika programı", "atölye çalışması", "eğitim koçu", "sınav harcı", "sınav ücreti", 
+          "sınav başvurusu", "ösym harcı", "deneme sınavı", "ders kitabı", "test kitabı", "soru bankası", 
+          "konu anlatımlı", "deneme kitabı", "yaprak test", "hikaye kitabı", "şiir kitabı", "sesli kitap", 
+          "e-kitap", "kütüphane cezası", "ders notu", "tez basımı", "tez baskı", "kitap baskı", 
+          "spiral cilt", "kırtasiye alışverişi", "kalem kutusu", "kurşun kalem", "uçlu kalem", 
+          "tükenmez kalem", "dolma kalem", "pilot kalem", "fosforlu kalem", "keçeli kalem", "tahta kalemi", 
+          "boya kalemi", "kuru boya", "sulu boya", "pastel boya", "parmak boyası", "kalem ucu", "0.5 uç", 
+          "0.7 uç", "kareli defter", "çizgili defter", "spiralli defter", "not defteri", "resim defteri", 
+          "müzik defteri", "yapışkan not", "telli dosya", "çıtçıtlı dosya", "sunum dosyası", "şeffaf dosya", 
+          "a4 kağıt", "fotokopi kağıdı", "çizim kağıdı", "resim kağıdı", "el işi kağıdı", "fon kartonu", 
+          "bilimsel hesap makinesi", "zımba teli", "toplu iğne", "kırtasiye makası", "stick yapıştırıcı", 
+          "şerit silici", "mantar pano", "yazı tahtası", "renkli çıktı", "fotokopi çıktı", "çıktı baskı", 
+          "renkli baskı", "pvc kaplama", "kep cübbe", "öğrenci belgesi", "öğrenci kulübü", 
+          "kırtasiye masrafı", "çocuk kreş", "gündüz bakımevi"
+        ],
+        "en": [
+          "school tuition", "college tuition", "university tuition", "tuition fee", "school fee", 
+          "school supplies", "school shopping", "school uniform", "school bag", "school backpack", 
+          "school trip", "field trip", "summer school", "night school", "grade school", "high school", 
+          "middle school", "elementary school", "primary school", "secondary school", "grad school", 
+          "graduate school", "law school", "med school", "business school", "online course", "online class", 
+          "language class", "language course", "coding class", "coding bootcamp", "art class", "music class", 
+          "college class", "evening class", "class fee", "course fee", "private tutor", "math tutor", 
+          "english tutor", "study group", "test prep", "exam fee", "sat exam", "sat prep", "act exam", 
+          "act prep", "gre exam", "gmat exam", "ielts exam", "toefl exam", "application fee", 
+          "college application", "lab fee", "student fee", "activity fee", "library fine", "library fee", 
+          "textbook rental", "study guide", "flash cards", "lecture notes", "study notes", "term paper", 
+          "research paper", "thesis binding", "spiral binding", "book store", "book shop", "used books", 
+          "comic book", "audio book", "e book", "office supplies", "art supplies", "pencil case", 
+          "pencil pouch", "mechanical pencil", "colored pencils", "ballpoint pen", "fountain pen", "gel pen", 
+          "highlighter pen", "marker pen", "dry erase marker", "permanent marker", "pencil lead", 
+          "pencil sharpener", "sticky notes", "index cards", "legal pad", "sketch book", 
+          "composition notebook", "spiral notebook", "ring binder", "file folder", "manila folder", 
+          "printer paper", "copy paper", "notebook paper", "graph paper", "construction paper", 
+          "poster board", "foam board", "graphing calculator", "scientific calculator", "geometry set", 
+          "drawing compass", "paper clips", "binder clips", "rubber bands", "glue stick", "correction tape", 
+          "white out", "scotch tape", "cork board", "bulletin board", "dry erase board", "copy shop", 
+          "print shop", "color print", "photo copy", "lunch box", "cap and gown", "day care", "child care"
+        ]
+      },
+      "prefix": {
+        "tr": [
+          "okul", "kolej", "kreş", "anaokulu", "ilkokul", "ortaokul", "lise", "üniversite", "akademi", 
+          "fakülte", "enstitü", "dershane", "kurs", "ders", "eğitim", "öğrenim", "öğretmen", "hoca", "sınav", 
+          "sertifika", "seminer", "konferans", "workshop", "atölye", "mezuniyet", "diploma", "transkript", 
+          "kitap", "kitapçı", "sahaf", "kütüphane", "ansiklopedi", "sözlük", "dergi", "gazete", "kırtasiye", 
+          "kalem", "kalemlik", "silgi", "kalemtıraş", "defter", "ajanda", "bloknot", "dosya", "klasör", 
+          "karton", "mukavva", "cetvel", "pergel", "gönye", "iletki", "zımba", "delgeç", "ataş", "raptiye", 
+          "daksil", "fotokopi", "ciltleme", "laminasyon", "denklik", "etüt"
+        ],
+        "en": [
+          "tuition", "school", "preschool", "kindergarten", "daycare", "childcare", "elementary", "college", 
+          "university", "campus", "academy", "institute", "semester", "curriculum", "course", "coursework", 
+          "bootcamp", "workshop", "seminar", "conference", "webinar", "lecture", "tutor", "tutoring", 
+          "mentorship", "diploma", "degree", "transcript", "graduation", "textbook", "workbook", "ebook", 
+          "audiobook", "novel", "encyclopedia", "dictionary", "thesaurus", "atlas", "magazine", "newspaper", 
+          "journal", "library", "bookstore", "bookshop", "stationery", "pencil", "crayon", "marker", 
+          "eraser", "sharpener", "notebook", "notepad", "planner", "agenda", "binder", "folder", "clipboard", 
+          "stapler", "staples", "paperclip", "pushpin", "ruler", "protractor", "whiteboard", "chalkboard", 
+          "pencilcase", "lunchbox", "photocopy", "printing", "printout", "binding", "lamination", "exam", 
+          "examination", "quiz", "certification", "certificate", "accreditation", "alumni", "student", 
+          "education", "educational", "academic", "book"
+        ]
+      },
+      "exact": {
+        "tr": [
+          "ösym", "yks", "tyt", "ayt", "ydt", "lgs", "kpss", "ales", "yds", "yökdil", "dgs", "tus", "dus", 
+          "mba", "ielts", "toefl", "tez", "tezi", "roman", "romanı", "romanlar", "çıktı", "çıktılar", "a4", 
+          "a3", "uhu", "guaj"
+        ],
+        "en": [
+          "pen", "pens", "ielts", "toefl", "lsat", "mcat", "pte", "ged", "mba", "phd", "gpa", "stem", "a4", 
+          "a3", "ink", "chalk", "print", "copy", "essay", "study", "math"
+        ]
+      },
+      "brands": [
+        "d&r", "idefix", "kitapyurdu", "bkm kitap", "kırmızı kedi", "iş bankası kültür", 
+        "yapı kredi yayınları", "can yayınları", "pegasus yayınları", "remzi kitabevi", "mephisto", 
+        "penguen kitabevi", "nezih kırtasiye", "panel kırtasiye", "faber-castell", "rotring", "stabilo", 
+        "bic kalem", "bic pen", "pelikan", "scrikss", "moleskine", "leuchtturm1917", "pritt", "uhu", 
+        "post-it", "casio hesap makinesi", "tonguç akademi", "hocalara geldik", "vitamin eğitim", "raunt", 
+        "doping hafıza", "bilge adam", "patika.dev", "kodluyoruz", "bahçeşehir koleji", "doğa koleji", 
+        "ted koleji", "uğur okulları", "sınav eğitim", "final dershanesi", "amerikan kültür", "english time", 
+        "british town", "wall street english", "barnes & noble", "waterstones", "indigo books", "kinokuniya", 
+        "powell's books", "bookshop.org", "abebooks", "thriftbooks", "kindle store", "kobo", "coursera", 
+        "udemy", "edx", "udacity", "skillshare", "masterclass", "khan academy", "codecademy", "datacamp", 
+        "pluralsight", "brilliant.org", "team treehouse", "linkedin learning", "domestika", "preply", 
+        "cambly", "italki", "babbel", "busuu", "rosetta stone", "chegg", "quizlet", "grammarly", "turnitin", 
+        "overleaf", "office depot", "officemax", "fedex office", "paperchase", "muji stationery", 
+        "pilot kalem", "pilot pen", "uni-ball", "pentel", "zebra pen", "parker pen", "parker kalem", 
+        "montblanc", "lamy", "staedtler", "prismacolor", "crayola", "elmer's", "sharpie", 
+        "texas instruments"
+      ]
+    }
+  ]
+}
