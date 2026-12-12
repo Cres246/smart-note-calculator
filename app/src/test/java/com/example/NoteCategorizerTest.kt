@@ -333,7 +333,8 @@ class NoteCategorizerTest {
         assertCat("yol parası", "tr", "transport", "🚗")
         assertCat("yol ücreti", "tr", "transport", "🚗")
         assertCat("yol masrafı", "tr", "transport", "🚗")
-        assertCat("gidiş dönüş", "tr", "transport", "🚗")
+        assertCat("gidiş geliş", "tr", "transport", "🚗")
+        assertCat("gidiş dönüş", "tr", "travel", "✈️")
         assertCat("commute cost", "en", "transport", "🚗")
         assertCat("yol bisikleti", "tr", "sports", "🏋️")
     }
