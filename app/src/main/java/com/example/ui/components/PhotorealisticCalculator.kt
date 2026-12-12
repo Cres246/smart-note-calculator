@@ -742,23 +742,24 @@ private fun WindowSunlightReflectionOverlay(modifier: Modifier = Modifier) {
 }
 
 private val SolarLedNoFontPadding = PlatformTextStyle(includeFontPadding = false)
-private val SolarLedDeepRedColor = Color(0xFFA81212)
-private val SolarLedErrorRedColor = Color(0xFFB31414)
-private val SolarLedGhostColor = Color(0x1C4E0B0B)
+private val SolarLedCrimsonColor = Color(0xFFD01C1C)
+private val SolarLedErrorRedColor = Color(0xFFDC2020)
+private val SolarLedGhostColor = Color(0x1E540C0C)
 private val SolarLedSubtleShadow = Shadow(
-    color = Color(0x5A3D0505),
+    color = Color(0x6E520606),
     offset = Offset.Zero,
-    blurRadius = 2.5f
+    blurRadius = 3.2f
 )
 
 /**
- * Retro 14-segment DSEG14 Classic deep-red LED status overlay positioned directly over the
+ * Retro 14-segment DSEG14 Classic crimson LED status overlay positioned directly over the
  * unaltered, lighter photorealistic solar panel glass (`x=0.5995..0.7780, y=0.0222..0.0582`).
  *
  * - Leaves the underlying realistic reddish-brown solar cell photo completely open and untinted.
  * - Idle: whisper-faint unlit 14-segment ghost filaments (`~~~~~`), 0 animations.
- * - Active modes: ONLY active indicators (`2ND`, `RAD` / `DEG`, `HYP`, `MEM`) appear in crisp deep red.
- * - Math error (e.g. `1 ÷ 0`): cleanly blinks deep-red `ERROR` without glowing/flashing the panel.
+ * - Active modes: ONLY active indicators (`2ND`, `RAD` / `DEG`, `HYP`, `MEM`) appear in clear
+ *   rich crimson red, dynamically maximized inside the solar glass and auto-shrinking if needed.
+ * - Math error (e.g. `1 ÷ 0`): cleanly blinks crimson `ERROR` without glowing/flashing the panel.
  */
 @Composable
 private fun SolarRetroLedPanel(
@@ -774,7 +775,7 @@ private fun SolarRetroLedPanel(
     val density = LocalDensity.current
     // Proportional hardware-engraved LED sizing immune to system Large Font scaling (1.5x-2.0x)
     // and consistent across compact 16:9 phones, tall 22:9 phones, foldables, and tablets.
-    val unitSpVal = with(density) { (bodyW * 0.0258f).toSp().value }
+    val unitSpVal = with(density) { (bodyW * 0.0315f).toSp().value }
     val panelShape = remember { RoundedCornerShape(3.dp) }
     val activeBadges = remember(isSecondMode, angleMode, keypadMode, isHypMode, hasAnsMemory) {
         buildList(4) {
@@ -795,6 +796,7 @@ private fun SolarRetroLedPanel(
             .width(bodyW * 0.1785f)
             .height(bodyH * 0.0360f)
             .clip(panelShape)
+            .padding(horizontal = 2.dp, vertical = 1.dp)
             .testTag("solar_retro_led_panel"),
         contentAlignment = Alignment.Center
     ) {
@@ -807,8 +809,8 @@ private fun SolarRetroLedPanel(
                 style = TextStyle(
                     fontFamily = Dseg14ClassicFontFamily,
                     fontWeight = FontWeight.Normal,
-                    fontSize = unitSpVal.sp,
-                    letterSpacing = (unitSpVal * 0.14f).sp,
+                    fontSize = (unitSpVal * 0.96f).sp,
+                    letterSpacing = (unitSpVal * 0.08f).sp,
                     color = SolarLedGhostColor,
                     textAlign = TextAlign.Center,
                     platformStyle = SolarLedNoFontPadding
@@ -822,40 +824,30 @@ private fun SolarRetroLedPanel(
                 1 -> {
                     SolarLedSegmentText(
                         text = activeBadges[0],
-                        fontSizeSp = unitSpVal * 1.04f,
-                        letterSpacingSp = unitSpVal * 0.11f
+                        fontSizeSp = unitSpVal * 1.16f,
+                        letterSpacingSp = unitSpVal * 0.09f
                     )
                 }
                 2 -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(bodyW * 0.012f),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SolarLedSegmentText(text = activeBadges[0], fontSizeSp = unitSpVal * 0.80f, letterSpacingSp = unitSpVal * 0.045f)
-                        SolarLedSegmentText(text = activeBadges[1], fontSizeSp = unitSpVal * 0.80f, letterSpacingSp = unitSpVal * 0.045f)
-                    }
+                    SolarLedSegmentText(
+                        text = "${activeBadges[0]} ${activeBadges[1]}",
+                        fontSizeSp = unitSpVal * 0.86f,
+                        letterSpacingSp = unitSpVal * 0.04f
+                    )
                 }
                 else -> {
+                    val topLine = "${activeBadges[0]} ${activeBadges[1]}"
+                    val bottomLine = if (activeBadges.size >= 4) {
+                        "${activeBadges[2]} ${activeBadges[3]}"
+                    } else {
+                        activeBadges[2]
+                    }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(bodyH * 0.002f)
+                        verticalArrangement = Arrangement.spacedBy(bodyH * 0.0015f)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(bodyW * 0.012f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SolarLedSegmentText(text = activeBadges[0], fontSizeSp = unitSpVal * 0.68f, letterSpacingSp = unitSpVal * 0.035f)
-                            SolarLedSegmentText(text = activeBadges[1], fontSizeSp = unitSpVal * 0.68f, letterSpacingSp = unitSpVal * 0.035f)
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(bodyW * 0.012f),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SolarLedSegmentText(text = activeBadges[2], fontSizeSp = unitSpVal * 0.68f, letterSpacingSp = unitSpVal * 0.035f)
-                            if (activeBadges.size >= 4) {
-                                SolarLedSegmentText(text = activeBadges[3], fontSizeSp = unitSpVal * 0.68f, letterSpacingSp = unitSpVal * 0.035f)
-                            }
-                        }
+                        SolarLedSegmentText(text = topLine, fontSizeSp = unitSpVal * 0.69f, letterSpacingSp = unitSpVal * 0.03f)
+                        SolarLedSegmentText(text = bottomLine, fontSizeSp = unitSpVal * 0.69f, letterSpacingSp = unitSpVal * 0.03f)
                     }
                 }
             }
@@ -867,23 +859,34 @@ private fun SolarRetroLedPanel(
 private fun SolarLedSegmentText(
     text: String,
     fontSizeSp: Float,
-    letterSpacingSp: Float
+    letterSpacingSp: Float,
+    color: Color = SolarLedCrimsonColor,
+    modifier: Modifier = Modifier
 ) {
+    // Auto-shrinks cleanly if a glyph run would ever overflow the solar panel bounds
+    var fitScale by remember(text, fontSizeSp) { mutableStateOf(1f) }
+    val effectiveSp = (fontSizeSp * fitScale).coerceAtLeast(5.5f)
     Text(
         text = text,
+        modifier = modifier,
         style = TextStyle(
             fontFamily = Dseg14ClassicFontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = fontSizeSp.sp,
-            lineHeight = (fontSizeSp * 1.08f).sp,
-            letterSpacing = letterSpacingSp.sp,
-            color = SolarLedDeepRedColor,
+            fontSize = effectiveSp.sp,
+            lineHeight = (effectiveSp * 1.05f).sp,
+            letterSpacing = (letterSpacingSp * fitScale).sp,
+            color = color,
             shadow = SolarLedSubtleShadow,
             textAlign = TextAlign.Center,
             platformStyle = SolarLedNoFontPadding
         ),
         maxLines = 1,
-        softWrap = false
+        softWrap = false,
+        onTextLayout = { result ->
+            if ((result.didOverflowWidth || result.didOverflowHeight) && fitScale > 0.55f) {
+                fitScale *= 0.88f
+            }
+        }
     )
 }
 
@@ -910,8 +913,8 @@ private fun SolarRetroLedErrorBlink(unitSpVal: Float) {
             style = TextStyle(
                 fontFamily = Dseg14ClassicFontFamily,
                 fontWeight = FontWeight.Normal,
-                fontSize = unitSpVal.sp,
-                letterSpacing = (unitSpVal * 0.15f).sp,
+                fontSize = (unitSpVal * 0.96f).sp,
+                letterSpacing = (unitSpVal * 0.085f).sp,
                 color = SolarLedGhostColor,
                 textAlign = TextAlign.Center,
                 platformStyle = SolarLedNoFontPadding
@@ -919,25 +922,15 @@ private fun SolarRetroLedErrorBlink(unitSpVal: Float) {
             maxLines = 1,
             softWrap = false
         )
-        // Clean blinking deep-red DSEG14 Classic `ERROR` with NO background panel glow
-        Text(
+        // Clean blinking rich-crimson DSEG14 Classic `ERROR` with NO background panel glow (auto-fits panel width)
+        SolarLedSegmentText(
             text = "ERROR",
+            fontSizeSp = unitSpVal * 1.02f,
+            letterSpacingSp = unitSpVal * 0.085f,
+            color = SolarLedErrorRedColor,
             modifier = Modifier.graphicsLayer {
-                // Crisp LED blink without blooming or flooding the solar panel
                 alpha = if (phaseState.value >= 0.42f) 1f else 0f
-            },
-            style = TextStyle(
-                fontFamily = Dseg14ClassicFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = unitSpVal.sp,
-                letterSpacing = (unitSpVal * 0.15f).sp,
-                color = SolarLedErrorRedColor,
-                shadow = SolarLedSubtleShadow,
-                textAlign = TextAlign.Center,
-                platformStyle = SolarLedNoFontPadding
-            ),
-            maxLines = 1,
-            softWrap = false
+            }
         )
     }
 }
