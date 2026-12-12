@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.0.9
+- **Intentional Category Picker Gesture:** Restricted opening the category picker exclusively to **pressing and holding** (`150 ms`) on the category icon/badge inside the open inline note editor (`DirectTokenNoteEditor`), removing accidental single-tap category triggers from LCD chips, note detail popovers, and the Label Archive.
+
 ## v2.0.8
 - **Main-Calculator Category Picker & Direct History Transfer:** Removed accidental tap-to-change-category triggers from History cards so tapping anywhere on a history note transfers directly into the calculator; added direct one-tap category switching on the category emoji in both Smart Flow and Ledger List modes on the main calculator LCD.
 - **Deleted Notes Search & Date Filter + High-Volume SQL Pagination:** Added search and date filtering (matching either creation or deletion dates) inside the Deleted Notes modal; upgraded History and Deleted pipelines to SQL `LIMIT` progressive windowing (`120`/`100`), composite-index date-range pushdown, lightweight SQL distinct-year/count queries, lazy `Groups` tab collection, and progressive windowing on Category and Group detail views.

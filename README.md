@@ -4,20 +4,20 @@
 
 **pretty useful smart note calculator**
 
-[![v2.0.8](https://img.shields.io/badge/v2.0.8-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.8)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.8)
-[![100% Offline](https://img.shields.io/badge/100%25-Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.8)
+[![v2.0.9](https://img.shields.io/badge/v2.0.9-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.9)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.9)
+[![100% Offline](https://img.shields.io/badge/100%25-Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.9)
 
 <br/>
 
-<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.0.8/SmartNoteCalculator-v2.0.8-release.apk">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.0.8)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.0.8" height="64" />
+<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.0.9/SmartNoteCalculator-v2.0.9-release.apk">
+  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.0.9)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.0.9" height="64" />
 </a>
 
 <br/>
 <br/>
 
-<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.8">Release v2.0.8 (Signed APK &amp; Source Code ZIP)</a></sub>
+<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.9">Release v2.0.9 (Signed APK &amp; Source Code ZIP)</a></sub>
 
 </div>
 

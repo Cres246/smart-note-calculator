@@ -1049,10 +1049,6 @@ fun DeskWorkspaceScreen(
                     (detailToken ?: lastDetailToken)?.let { token ->
                         TokenDetailPopover(
                             token = token,
-                            onTapCategory = { noteLabel, currentCatId, tokId ->
-                                viewModel.dismissTokenPopovers()
-                                viewModel.openCategoryPicker(noteLabel, currentCatId, tokId)
-                            },
                             modifier = Modifier.widthIn(max = 460.dp)
                         )
                     }
@@ -1333,16 +1329,10 @@ private fun AssignNoteToGroupHost(
 private fun LabelArchiveHost(viewModel: CalculatorViewModel) {
     val labelArchiveItems by viewModel.labelArchiveItems.collectAsStateWithLifecycle()
     val learnedOverrideCount by viewModel.learnedOverrideCount.collectAsStateWithLifecycle()
-    val onChangeCategory = remember(viewModel) {
-        { label: String, currentCategoryId: String ->
-            viewModel.openCategoryPicker(label, currentCategoryId, tokenId = null)
-        }
-    }
     LabelArchiveModal(
         items = labelArchiveItems,
         learnedOverrideCount = learnedOverrideCount,
         onSelectLabel = viewModel::openHistoryFilteredByLabel,
-        onChangeCategory = onChangeCategory,
         onResetLearnedCategories = viewModel::resetLearnedCategories,
         onDismiss = viewModel::closeLabelArchive
     )
