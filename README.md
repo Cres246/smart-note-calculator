@@ -4,19 +4,19 @@
 
 **pretty useful smart note calculator**
 
-[![v2.0](https://img.shields.io/badge/v2.0-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0)
-[![100% Offline](https://img.shields.io/badge/100%25-Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0)
+[![v2.0.1](https://img.shields.io/badge/v2.0.1-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.1)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.1)
+[![100% Offline](https://img.shields.io/badge/100%25-Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.1)
 
 <br/>
 
-<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.0/SmartNoteCalculator-v2.0-release.apk">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK_v2.0-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.0" height="48" />
+<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.0.1/SmartNoteCalculator-v2.0.1-release.apk">
+  <img src="https://img.shields.io/badge/DOWNLOAD_APK_v2.0.1-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.0.1" height="48" />
 </a>
 
 <br/>
 
-<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0">Release v2.0 (Signed APK &amp; Source Code ZIP)</a></sub>
+<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.1">Release v2.0.1 (Signed APK &amp; Source Code ZIP)</a></sub>
 
 </div>
 
@@ -30,20 +30,17 @@
 
 ---
 
-## Highlights
-
-- **Inline Notes:** Attach titles and details directly to numbers; tap any digit to edit in place.
-- **Auto-Categories:** Offline `<1 ms` TR/EN auto-tagging across 19 categories (27,000+ terms) with custom overrides.
-- **Permanent History:** Soft-delete ledger, custom groups with `Σ` totals, date/text search, and zero-permission `Documents/` text sync.
-- **Tactile Calculator & Scientific Mode:** 2D desk navigation, 3D coin-flip scientific keypad, and `DSEG14 Classic` solar status LED.
-- **Math Notebook:** Bidirectional Ratio/Proportion, Download Speed & ETA, and Unit Price Comparator.
+- ✅ **Write notes right on your numbers** — never forget what an expense or total was for.
+- ✅ **Auto-sorts your notes** — groups groceries, bills, rent, and more automatically as you type.
+- ✅ **Never lose a calculation** — permanent history with search, custom folders, and auto-saved text backups.
+- ✅ **Feels like a real desk calculator** — swipe to flip into full scientific mode whenever you need it.
+- ✅ **Everyday helper tools included** — quick ratio, download time, and best unit-price comparisons.
 
 ## Tech Highlights
 
-- **Math:** Hybrid exact `BigRational` + 64-digit `BigDecimal` · zero rounding drift · `10^(±9999)` transcendentals
-- **Performance:** 120Hz zero-recomposition Compose · `drawWithCache` GPU pipeline · off-thread haptics
-- **Architecture:** Kotlin · Jetpack Compose · Room (no SQL `DELETE`) · Scoped Storage `MediaStore`
-- **Build & Privacy:** R8 Full Mode · Resource Shrinking · 16 KB page alignment · 0 network/storage permissions
+- **Exact Math:** Hybrid `BigRational` + 64-digit `BigDecimal` · zero rounding drift
+- **Speed:** 120Hz zero-recomposition Jetpack Compose · `<1 ms` offline O(1) categorizer
+- **Privacy & Build:** 100% offline · 0 permissions · Room soft-delete · R8 Full Mode · 16 KB aligned
 
 ---
 

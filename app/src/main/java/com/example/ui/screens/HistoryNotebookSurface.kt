@@ -120,7 +120,7 @@ import kotlin.math.roundToInt
 // Borderless brighter-white ruled notebook paper cards: lets the underlying cotton paper grain
 // show through in a cleaner, whiter tone while re-drawing crisp pixel-aligned horizontal blue rules
 // directly inside each card — zero box outlines, zero extra border strokes.
-private val WhiterCardPaperTint = Color(0x74FFFFFF)
+private val WhiterCardPaperTint = Color(0x94FFFFFF)
 private val PaperTabWash = Color(0x38FFFFFF)
 private val PaperTabHairline = Color(0x4A6D665B)
 private val LedgerRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.44f)
@@ -1620,10 +1620,10 @@ private fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWith
     val ruleStrokePx = 0.85.dp.toPx()
     val haloStrokePx = 1.9.dp.toPx()
     val step = linePx.coerceAtLeast(1).toFloat()
-    // Exact optical compensation over WhiterCardPaperTint (alpha ~0.455) so internal horizontal
+    // Exact optical compensation over WhiterCardPaperTint (alpha ~0.58) so internal horizontal
     // blue rules match the outer notebook lines' brightness & thickness seamlessly.
-    val cardRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.27f)
-    val cardHaloBlue = Color(0xFF8AA4B8).copy(alpha = 0.05f)
+    val cardRuleBlue = Color(0xFF8AA4B8).copy(alpha = 0.32f)
+    val cardHaloBlue = Color(0xFF8AA4B8).copy(alpha = 0.06f)
 
     onDrawBehind {
         drawRect(color = WhiterCardPaperTint)
