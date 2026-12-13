@@ -4,20 +4,20 @@
 
 **A tactile, sunlit-desk calculator where every number carries its story.**
 
-[![v2.1.0](https://img.shields.io/badge/v2.1.0-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.0)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.0)
-[![100% Offline](https://img.shields.io/badge/100%25-Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.0)
+[![v2.1.1](https://img.shields.io/badge/v2.1.1-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1)
+[![100% Offline](https://img.shields.io/badge/100%25-Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1)
 
 <br/>
 
-<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.1.0/SmartNoteCalculator-v2.1.0-release.apk">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.1.0)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.1.0" height="64" />
+<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.1.1/SmartNoteCalculator-v2.1.1-release.apk">
+  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.1.1)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.1.1" height="64" />
 </a>
 
 <br/>
 <br/>
 
-<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.0">Release v2.1.0 (Signed APK &amp; Source Code ZIP)</a></sub>
+<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1">Release v2.1.1 (Signed APK &amp; Source Code ZIP)</a></sub>
 
 </div>
 

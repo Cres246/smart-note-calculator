@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.1.1
+- **Clean Fresh Installs & Strict Offline Privacy:** Disabled Android Cloud Auto Backup and Device Transfer restore (`android:allowBackup="false"` with explicit exclude-all `backup_rules.xml` and `data_extraction_rules.xml`) so reinstalling the app always opens with a clean LCD and empty history unless a local `Documents/` ledger backup is intentionally kept or restored.
+
 ## v2.1.0
 - **One-Tap Category Change Inside Note Editor:** Once a number is long-pressed to open `DirectTokenNoteEditor`, tapping the category pill now opens the 19-category picker immediately (no second long-press needed), while keeping LCD chips, detail popovers, and the Label Archive free of accidental taps.
 - **Smoother 120Hz Page Transitions & Lighter Runtime:** Added process-scoped full-resolution `DeskTextureCache` with GPU `prepareToDraw()` and background secondary asset pre-warming; pre-warmed offscreen desk surfaces with per-surface state slicing and non-clipping 1:1 hardware layers during active desk glides; eliminated idle Choreographer wakeups in `WindowSunlightReflectionOverlay` and offscreen cursor blinks; hoisted shared `BlurMaskFilter` paints and GPU RenderNodes across History cards; split static vs. scroll-synced graph grid layers in Math Notebook; and moved `KeyVibrationEngine` Binder IPC off the main thread.
