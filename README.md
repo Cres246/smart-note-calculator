@@ -4,20 +4,20 @@
 
 **A tactile, sunlit-desk calculator where every number carries its story.**
 
-[![v2.1.1](https://img.shields.io/badge/v2.1.1-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1)
-[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1)
-[![Zero Permissions - 100% Offline](https://img.shields.io/badge/Zero_Permissions-100%25_Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1)
+[![v2.1.2](https://img.shields.io/badge/v2.1.2-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2)
+[![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2)
+[![Zero Permissions - 100% Offline](https://img.shields.io/badge/Zero_Permissions-100%25_Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2)
 
 <br/>
 
-<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.1.1/SmartNoteCalculator-v2.1.1-release.apk">
-  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.1.1)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.1.1" height="64" />
+<a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.1.2/SmartNoteCalculator-v2.1.2-release.apk">
+  <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.1.2)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.1.2" height="64" />
 </a>
 
 <br/>
 <br/>
 
-<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.1">Release v2.1.1 (Signed APK &amp; Source Code ZIP)</a></sub>
+<sub><a href="https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2">Release v2.1.2 (Signed APK &amp; Source Code ZIP)</a></sub>
 
 </div>
 

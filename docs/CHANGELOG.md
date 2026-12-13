@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.1.2
+- **Asset & Repository Hygiene:** Losslessly stripped embedded image metadata from documentation screenshots (bit-for-bit identical pixel output) and refreshed release packaging metadata with zero runtime or performance changes.
+
 ## v2.1.1
 - **Clean Fresh Installs & Strict Offline Privacy:** Disabled Android Cloud Auto Backup and Device Transfer restore (`android:allowBackup="false"` with explicit exclude-all `backup_rules.xml` and `data_extraction_rules.xml`) so reinstalling the app always opens with a clean LCD and empty history unless a local `Documents/` ledger backup is intentionally kept or restored.
 

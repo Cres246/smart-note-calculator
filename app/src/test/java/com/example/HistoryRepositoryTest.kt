@@ -261,16 +261,16 @@ class HistoryRepositoryTest {
 
         val rowId = repo1.upsertCalculation(
             existingId = null,
-            tokens = listOf(ExprToken.NumberToken(1L, "750", label = "Ahmet", detailNote = "Doğum günü")),
+            tokens = listOf(ExprToken.NumberToken(1L, "750", label = "Ornek", detailNote = "Doğum günü")),
             canonicalResult = "750"
         )
         assertNotNull(rowId)
-        repo1.recordLabelUsage("Ahmet", "750", "Doğum günü")
-        repo1.saveUserCategoryOverride("ahmet", "Ahmet", "gifts_family", nowMillis = 1795800270000L)
+        repo1.recordLabelUsage("Ornek", "750", "Doğum günü")
+        repo1.saveUserCategoryOverride("ornek", "Ornek", "gifts_family", nowMillis = 1795800270000L)
 
         val savedUuid = repo1.exportReadableText(isTurkish = true)
         assertTrue(savedUuid.contains("ÖZEL KATEGORİLER"))
-        assertTrue(savedUuid.contains("~ ahmet => gifts_family"))
+        assertTrue(savedUuid.contains("~ ornek => gifts_family"))
 
         // Import into a brand-new repository and verify atomicity + full restoration
         val tx2 = CountingTransactionRunner()
@@ -289,7 +289,7 @@ class HistoryRepositoryTest {
 
         val restoredOverrides = overrideDao2.getActiveOverridesSnapshot()
         assertEquals(1, restoredOverrides.size)
-        assertEquals("ahmet", restoredOverrides[0].normalizedNote)
+        assertEquals("ornek", restoredOverrides[0].normalizedNote)
         assertEquals("gifts_family", restoredOverrides[0].categoryId)
 
         // Re-importing the exact same backup skips duplicates cleanly

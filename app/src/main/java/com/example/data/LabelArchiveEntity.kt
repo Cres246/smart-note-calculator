@@ -10,7 +10,7 @@ import com.example.util.AppLocale
  *
  * Designed for two purposes:
  * 1. Spending & category inspection via the discreet Label Archive menu.
- * 2. Future AI auto-icon assignment ([assignedIconKey] is intentionally left empty until enabled).
+ * 2. Future auto-icon assignment ([assignedIconKey] is intentionally left empty until enabled).
  *
  * CRITICAL INVARIANT:
  * [lastCanonicalAmount] ALWAYS stores pure canonical dot-decimal notation (e.g., "12500.75") or "".

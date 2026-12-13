@@ -15,7 +15,7 @@ import java.io.File
 
 /**
  * Full verification suite for the offline bilingual (TR/EN) auto-categorizer engine,
- * covering all 28 mandatory specification scenarios plus modular pack extensibility,
+ * covering core bilingual categorization scenarios plus modular pack extensibility,
  * sub-millisecond performance, and BackupJsonCodec round-trip preservation.
  */
 class NoteCategorizerTest {
@@ -191,16 +191,16 @@ class NoteCategorizerTest {
     }
 
     @Test
-    fun scenario27_preCleanupPatchesVerified_harclikAndBurs() {
+    fun scenario27_harclikAndBursCategorizedCorrectly() {
         assertCat("harçlık", "tr", "gifts_family", "🎁")
         assertCat("burs", "tr", "income", "💰")
     }
 
     @Test
     fun scenario28_personalLearningOverrideWins() {
-        val norm = NoteCategorizerNormalizer.normalize("Ahmet")
+        val norm = NoteCategorizerNormalizer.normalize("Ornek")
         val overrides = mapOf(norm to "gifts_family")
-        val res = engine.categorize("Ahmet", activeLang = "tr", userOverrides = overrides)
+        val res = engine.categorize("Ornek", activeLang = "tr", userOverrides = overrides)
         assertEquals("gifts_family", res.category.id)
         assertEquals("🎁", res.category.emoji)
         assertTrue(res.isUserOverridden)

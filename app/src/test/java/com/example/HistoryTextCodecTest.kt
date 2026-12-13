@@ -569,7 +569,7 @@ class HistoryTextCodecTest {
         val ts = 1795800270000L
         val overrides = listOf(
             com.example.data.UserCategoryOverrideEntity(
-                normalizedNote = "ahmet",
+                normalizedNote = "ornek",
                 categoryId = "gifts_family",
                 updatedAtMillis = ts,
                 isActive = 1
@@ -599,7 +599,7 @@ class HistoryTextCodecTest {
         assertFalse(trText.contains("inactive_should_skip"))
         val decodedTr = HistoryTextCodec.decodeLedgerText(trText)
         assertEquals(2, decodedTr.categoryOverrides.size)
-        assertEquals("ahmet", decodedTr.categoryOverrides[0].normalizedNote)
+        assertEquals("ornek", decodedTr.categoryOverrides[0].normalizedNote)
         assertEquals("gifts_family", decodedTr.categoryOverrides[0].categoryId)
         assertEquals("ozel harcama", decodedTr.categoryOverrides[1].normalizedNote)
         assertEquals("finance", decodedTr.categoryOverrides[1].categoryId)
