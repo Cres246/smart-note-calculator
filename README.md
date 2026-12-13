@@ -2,7 +2,7 @@
 
 # Smart Note Calculator
 
-**pretty useful smart note calculator**
+**A tactile, sunlit-desk calculator where every number carries its story.**
 
 [![v2.0.9](https://img.shields.io/badge/v2.0.9-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.9)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.0.9)
@@ -26,27 +26,25 @@
 ## Screenshots
 
 <p align="center">
-  <!-- Drop your 4 showcase images into screenshots/1.png .. 4.png -->
-  <img src="screenshots/1.png" width="24%" alt="Smart Note Calculator 1" />
-  <img src="screenshots/2.png" width="24%" alt="Smart Note Calculator 2" />
-  <img src="screenshots/3.png" width="24%" alt="Smart Note Calculator 3" />
-  <img src="screenshots/4.png" width="24%" alt="Smart Note Calculator 4" />
+  <img src="JPEG%20file.jpg" width="32%" alt="Calculator — Write notes on numbers" />
+  <img src="JPEG%20file%20(1).jpg" width="32%" alt="History Ledger — Every calculation, saved" />
+  <img src="JPEG%20file%20(2).jpg" width="32%" alt="Math Notebook — Solve ratios in seconds" />
 </p>
 
 ---
 
-✅ **Write notes right on your numbers** — never forget what an expense or total was for.<br/>
-✅ **Auto-sorts your notes** — groups groceries, bills, rent, and more automatically as you type.<br/>
-✅ **Never lose a calculation** — permanent history with search, custom folders, and auto-saved backups.<br/>
-✅ **Warm, sunlit desk feel** — crafted to feel like jotting notes on real paper at your desk on a summer day.<br/>
-✅ **Everyday helper tools** — quick ratio, download time, and unit-price comparisons built in.<br/>
-✅ **Switch to scientific mode anytime** — flip into full scientific tools whenever you need them.
+✅ **Write notes right on your numbers** — label every figure as you go, so you never have to guess what a total was for later.<br/>
+✅ **Automatic, offline sorting** — groceries, rent, dining, bills, and 19 categories organize themselves in under a millisecond as you type—in both English and Turkish.<br/>
+✅ **A ledger that never forgets** — glide down into a permanent ruled notebook with instant search, date filters, custom groups, soft-delete recovery, and auto-synced text backups in `Documents/`.<br/>
+✅ **Warm, sunlit desk feel** — a tactile pearl-ivory calculator, archival cotton paper, and natural oak wood crafted to feel like working at a real desk on a bright afternoon.<br/>
+✅ **Everyday math tools, one swipe away** — slide left onto graph paper for direct &amp; inverse ratios, download-time ETAs, and side-by-side unit-price comparisons.<br/>
+✅ **Scientific power on demand** — swipe across the keypad for a 3D coin-flip into full scientific mode with a retro solar LED status strip.
 
-## Tech Highlights
+## Under the Hood
 
-- **Exact Math:** Hybrid `BigRational` + 64-digit `BigDecimal` · zero rounding drift
-- **Speed:** 120Hz zero-recomposition Jetpack Compose · `<1 ms` offline O(1) categorizer
-- **Privacy & Build:** 100% offline · 0 permissions · Room soft-delete · R8 Full Mode · 16 KB aligned
+- **Exact Arithmetic:** Hybrid `BigRational` + 64-digit `BigDecimal` engine with zero rounding drift on fractions, powers, and scientific functions.
+- **120Hz Fluidity:** Zero-recomposition Jetpack Compose keypad, off-main-thread haptics, `drawable-nodpi` WebP assets, and a `<1 ms` O(1) offline categorizer (~27,450 EN/TR terms).
+- **Private &amp; Resilient:** 100% offline with zero runtime permissions, atomic Room soft-delete persistence, R8 Full Mode, and Android 15/16 16 KB page-size alignment.
 
 ---
 
@@ -57,4 +55,4 @@
 ./gradlew :app:assembleRelease
 ```
 
-[Architecture](docs/ARCHITECTURE.md) · [Design System](docs/DESIGN_SYSTEM.md) · [Release & Signing](docs/RELEASE_BUILD.md) · [Changelog](docs/CHANGELOG.md)
+[Architecture](docs/ARCHITECTURE.md) · [Design System](docs/DESIGN_SYSTEM.md) · [Release &amp; Signing](docs/RELEASE_BUILD.md) · [Changelog](docs/CHANGELOG.md)
