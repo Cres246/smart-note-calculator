@@ -27,4 +27,4 @@ Thanks for your interest in contributing! Bug reports, dictionary improvements, 
 
 ## License
 
-By submitting a contribution, you agree that your work will be licensed under the [Apache License 2.0](LICENSE).
+By submitting a contribution, you agree that your work will be licensed under the [GNU General Public License v3.0](LICENSE).
