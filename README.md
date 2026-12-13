@@ -6,9 +6,12 @@
 
 [![v2.1.2](https://img.shields.io/badge/v2.1.2-2E7D32?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2)
 [![Android 7.0+](https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2)
-[![Zero Permissions - 100% Offline](https://img.shields.io/badge/Zero_Permissions-100%25_Offline-1976D2?style=flat-square)](https://github.com/Cres246/smart-note-calculator/releases/tag/v2.1.2)
 
-<br/>
+<p>
+  <a href="#privacy-first">
+    <img src="https://img.shields.io/badge/ZERO_PERMISSIONS-100%25_OFFLINE_%C2%B7_NO_ADS_%C2%B7_NO_TRACKING-0D9488?style=for-the-badge&labelColor=0F172A&logo=adguard&logoColor=2DD4BF" alt="Zero Permissions · 100% Offline · No Ads · No Tracking" height="36" />
+  </a>
+</p>
 
 <a href="https://github.com/Cres246/smart-note-calculator/releases/download/v2.1.2/SmartNoteCalculator-v2.1.2-release.apk">
   <img src="https://img.shields.io/badge/DOWNLOAD_APK_(v2.1.2)-Android_Release-2E7D32?style=for-the-badge&logo=android&logoColor=white" alt="Download APK v2.1.2" height="64" />
@@ -37,6 +40,9 @@
 
 ---
 
+<a id="privacy-first"></a>
+
+🛡️ **Zero permissions, 100% offline by design** — no internet permission in the manifest, no storage or runtime permission prompts, no ads, no tracking, and no cloud sync; every calculation and note stays strictly on your device.<br/>
 ✅ **Label numbers as you calculate** — long-press any figure to attach a note, so you never wonder what a total was for.<br/>
 ✅ **Instant offline sorting** — groceries, rent, dining, bills, and 19 categories auto-sort in `<1 ms` in English and Turkish, and remember your manual picks.<br/>
 ✅ **A ledger that never forgets** — swipe down to a ruled notebook with search, date filters, custom groups, soft-delete recovery, and auto-synced `.txt` backups in `Documents/`.<br/>
