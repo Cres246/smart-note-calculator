@@ -46,7 +46,7 @@
 
 
 
-## Under the Hood
+## Tech Highlights
 
 - **Exact Arithmetic:** Hybrid `BigRational` + 64-digit `BigDecimal` engine with zero rounding drift on fractions, powers, commercial percentages, and scientific functions.
 - **120Hz Fluidity:** Zero-recomposition Jetpack Compose keypad, off-main-thread haptics, `drawable-nodpi` WebP assets, SQL-windowed pagination + 4,096-entry LRU cache for 10,000+ records, and a `<1 ms` O(1) offline categorizer.
