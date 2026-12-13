@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v2.1.0
 - **One-Tap Category Change Inside Note Editor:** Once a number is long-pressed to open `DirectTokenNoteEditor`, tapping the category pill now opens the 19-category picker immediately (no second long-press needed), while keeping LCD chips, detail popovers, and the Label Archive free of accidental taps.
 - **Smoother 120Hz Page Transitions & Lighter Runtime:** Added process-scoped full-resolution `DeskTextureCache` with GPU `prepareToDraw()` and background secondary asset pre-warming; pre-warmed offscreen desk surfaces with per-surface state slicing and non-clipping 1:1 hardware layers during active desk glides; eliminated idle Choreographer wakeups in `WindowSunlightReflectionOverlay` and offscreen cursor blinks; hoisted shared `BlurMaskFilter` paints and GPU RenderNodes across History cards; split static vs. scroll-synced graph grid layers in Math Notebook; and moved `KeyVibrationEngine` Binder IPC off the main thread.
 - **Repository & Licensing:** Added Apache License 2.0 (`LICENSE`), `NOTICE`, `CONTRIBUTING.md`, `SECURITY.md`, GitHub issue/PR templates, organized README screenshots into `docs/screenshots/`, and polished `README.md`.
