@@ -542,7 +542,7 @@ private fun LabelArchiveRow(
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Auto-categorized emoji badge (read-only; category changes happen via long-press inside the note editor)
+            // Auto-categorized emoji badge (read-only; category changes happen by tapping the badge inside the note editor)
             Box(
                 modifier = Modifier
                     .size(38.dp)

@@ -231,6 +231,8 @@ fun HistoryNotebookSurface(
     onImportBackup: (() -> Unit)? = null,
     onReturnToCalculator: () -> Unit,
     isHistoryActive: Boolean = true,
+    isDeskPanning: Boolean = false,
+    isSurfaceVisible: Boolean = true,
     hasMoreEntries: Boolean = false,
     onLoadMoreEntries: () -> Unit = {},
     hasMoreCategoryEntries: Boolean = false,
@@ -394,7 +396,9 @@ fun HistoryNotebookSurface(
         contentAlignment = Alignment.Center
     ) {
         PhotorealisticNotebookShell(
-            contentDescription = stringResource(id = R.string.cd_history_notebook)
+            contentDescription = stringResource(id = R.string.cd_history_notebook),
+            isDeskPanning = isDeskPanning,
+            isSurfaceVisible = isSurfaceVisible
         ) {
             // Exact integer-pixel ruled line pitch so every slip, button, text, and number snaps with 0px drift!
             val linePxInt = with(density) { TargetLedgerLine.toPx() }.roundToInt().coerceAtLeast(18)
@@ -1195,7 +1199,8 @@ fun HistoryNotebookSurface(
                                             onTapEntry = onSelectEntry,
                                             onAssignGroup = onAssignEntryToGroups,
                                             onDeleteEntry = onDeleteEntry,
-                                            isRemoveFromGroupMode = false
+                                            isRemoveFromGroupMode = false,
+                                            gestureScope = coroutineScope
                                         )
                                     }
                                 }
@@ -1288,7 +1293,8 @@ fun HistoryNotebookSurface(
                                             onTapEntry = onSelectEntry,
                                             onAssignGroup = onAssignEntryToGroups,
                                             onDeleteEntry = onRemoveFromThisGroup,
-                                            isRemoveFromGroupMode = true
+                                            isRemoveFromGroupMode = true,
+                                            gestureScope = coroutineScope
                                         )
                                     }
                                 }
@@ -1343,7 +1349,8 @@ fun HistoryNotebookSurface(
                                             onTapEntry = onSelectEntry,
                                             onAssignGroup = onAssignEntryToGroups,
                                             onDeleteEntry = onDeleteEntry,
-                                            isRemoveFromGroupMode = false
+                                            isRemoveFromGroupMode = false,
+                                            gestureScope = coroutineScope
                                         )
                                     }
                                 }

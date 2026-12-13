@@ -325,3 +325,154 @@ data class CalculatorUiState(
     val lastDocumentSyncMillis: Long? = null,
     val statusBanner: String? = null
 )
+
+@Immutable
+data class CalculatorSurfaceUiState(
+    val tokens: List<ExprToken> = emptyList(),
+    val liveResult: EvalResult = EvalResult.Empty,
+    val justEvaluated: Boolean = false,
+    val cursor: ExprCursor? = null,
+    val canUndoClear: Boolean = false,
+    val layoutMode: DisplayLayoutMode = DisplayLayoutMode.SMART_FLOW,
+    val detailTokenId: Long? = null,
+    val editingNoteTokenId: Long? = null,
+    val fingerAnimationEnabled: Boolean = true,
+    val keypadMode: KeypadMode = KeypadMode.STANDARD,
+    val isSecondMode: Boolean = false,
+    val angleMode: AngleMode = AngleMode.DEG,
+    val isHypMode: Boolean = false,
+    val hasAnsMemory: Boolean = false
+)
+
+@Immutable
+data class MathNotebookUiState(
+    val proportionMode: ProportionMode = ProportionMode.DIRECT,
+    val proportionSolveTarget: ProportionSolveTarget = ProportionSolveTarget.SOLVE_X,
+    val propA: String = "100",
+    val propB: String = "250",
+    val propC: String = "40",
+    val propX: String = "100",
+    val proportionResult: ProportionCalculation = DeskMathCalculators.solveProportion(
+        ProportionMode.DIRECT, "100", "250", "40"
+    ),
+    val dlTotalSize: String = "10",
+    val dlSizeUnit: FileSizeUnit = FileSizeUnit.GB,
+    val dlDownloaded: String = "",
+    val dlSpeed: String = "100",
+    val dlSpeedUnit: SpeedUnit = SpeedUnit.MBPS_BIT,
+    val downloadResult: DownloadCalculation = DeskMathCalculators.calculateDownload(
+        "10", FileSizeUnit.GB, "", "100", SpeedUnit.MBPS_BIT
+    ),
+    val upCategory: UnitPriceCategory = UnitPriceCategory.WEIGHT,
+    val upQtyA: String = "350",
+    val upUnitA: UnitPriceUnit = UnitPriceUnit.GRAM,
+    val upPriceA: String = "89",
+    val upQtyB: String = "850",
+    val upUnitB: UnitPriceUnit = UnitPriceUnit.GRAM,
+    val upPriceB: String = "205",
+    val unitPriceResult: UnitPriceComparison = DeskMathCalculators.compareUnitPrices(
+        UnitPriceCategory.WEIGHT, "350", UnitPriceUnit.GRAM, "89", "850", UnitPriceUnit.GRAM, "205"
+    )
+)
+
+@Immutable
+data class HistoryWorkspaceUiState(
+    val searchQuery: String = "",
+    val dateFilter: HistoryDateFilter = HistoryDateFilter(),
+    val activeTab: HistoryTab = HistoryTab.ALL_NOTES,
+    val selectedAutoCategoryId: String? = null,
+    val selectedGroupUuid: String? = null,
+    val documentSyncLocation: String = DocumentsSyncManager.PUBLIC_LOCATION_LABEL,
+    val isHistoryActive: Boolean = false
+)
+
+@Immutable
+data class WorkspaceNavigationState(
+    val activeZone: DeskZone = DeskZone.CALCULATOR,
+    val keypadMode: KeypadMode = KeypadMode.STANDARD,
+    val historyTab: HistoryTab = HistoryTab.ALL_NOTES,
+    val selectedAutoCategoryId: String? = null,
+    val selectedGroupUuid: String? = null,
+    val hasDetailToken: Boolean = false,
+    val hasEditingNoteToken: Boolean = false,
+    val showLabelArchive: Boolean = false,
+    val showDeletedHistory: Boolean = false,
+    val showGroupEditorModal: Boolean = false,
+    val hasAssigningEntry: Boolean = false,
+    val hasCategoryPicker: Boolean = false
+) {
+    val blocksDeskSwipe: Boolean
+        get() = hasDetailToken ||
+            hasEditingNoteToken ||
+            showLabelArchive ||
+            showDeletedHistory ||
+            showGroupEditorModal ||
+            hasAssigningEntry ||
+            hasCategoryPicker
+}
+
+fun CalculatorUiState.toCalculatorSurfaceState(): CalculatorSurfaceUiState = CalculatorSurfaceUiState(
+    tokens = tokens,
+    liveResult = liveResult,
+    justEvaluated = justEvaluated,
+    cursor = cursor,
+    canUndoClear = canUndoClear,
+    layoutMode = layoutMode,
+    detailTokenId = detailTokenId,
+    editingNoteTokenId = editingNoteTokenId,
+    fingerAnimationEnabled = fingerAnimationEnabled,
+    keypadMode = keypadMode,
+    isSecondMode = isSecondMode,
+    angleMode = angleMode,
+    isHypMode = isHypMode,
+    hasAnsMemory = hasAnsMemory
+)
+
+fun CalculatorUiState.toMathNotebookState(): MathNotebookUiState = MathNotebookUiState(
+    proportionMode = proportionMode,
+    proportionSolveTarget = proportionSolveTarget,
+    propA = propA,
+    propB = propB,
+    propC = propC,
+    propX = propX,
+    proportionResult = proportionResult,
+    dlTotalSize = dlTotalSize,
+    dlSizeUnit = dlSizeUnit,
+    dlDownloaded = dlDownloaded,
+    dlSpeed = dlSpeed,
+    dlSpeedUnit = dlSpeedUnit,
+    downloadResult = downloadResult,
+    upCategory = upCategory,
+    upQtyA = upQtyA,
+    upUnitA = upUnitA,
+    upPriceA = upPriceA,
+    upQtyB = upQtyB,
+    upUnitB = upUnitB,
+    upPriceB = upPriceB,
+    unitPriceResult = unitPriceResult
+)
+
+fun CalculatorUiState.toHistoryWorkspaceState(): HistoryWorkspaceUiState = HistoryWorkspaceUiState(
+    searchQuery = historySearchQuery,
+    dateFilter = historyDateFilter,
+    activeTab = historyTab,
+    selectedAutoCategoryId = selectedAutoCategoryId,
+    selectedGroupUuid = selectedGroupUuid,
+    documentSyncLocation = documentSyncLocation,
+    isHistoryActive = activeZone == DeskZone.HISTORY_NOTEBOOK
+)
+
+fun CalculatorUiState.toWorkspaceNavigationState(): WorkspaceNavigationState = WorkspaceNavigationState(
+    activeZone = activeZone,
+    keypadMode = keypadMode,
+    historyTab = historyTab,
+    selectedAutoCategoryId = selectedAutoCategoryId,
+    selectedGroupUuid = selectedGroupUuid,
+    hasDetailToken = detailTokenId != null,
+    hasEditingNoteToken = editingNoteTokenId != null,
+    showLabelArchive = showLabelArchive,
+    showDeletedHistory = showDeletedHistory,
+    showGroupEditorModal = showGroupEditorModal,
+    hasAssigningEntry = assigningEntryUuid != null,
+    hasCategoryPicker = categoryPickerTarget != null
+)

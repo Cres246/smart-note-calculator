@@ -61,7 +61,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -302,28 +301,45 @@ private class ActiveKeyTouch(
  * - Emphasis pulse (`88ms`, amplitude `245`): stronger single sustained pulse for `C`, `=`,
  *   and every whole-box deletion while holding Backspace.
  */
-class KeyVibrationEngine(context: Context) {
-    private val vibrator: Vibrator? = resolveKeyVibrator(context)
-    val hasHardwareVibrator: Boolean = runCatching { vibrator?.hasVibrator() == true }.getOrDefault(false)
+class KeyVibrationEngine(private val appContext: Context) {
+    @Volatile
+    private var vibrator: Vibrator? = null
 
-    private val shortEffect: VibrationEffect?
-    private val emphasisEffect: VibrationEffect?
+    @Volatile
+    var hasHardwareVibrator: Boolean = false
+        private set
+
+    @Volatile
+    private var shortEffect: VibrationEffect? = null
+
+    @Volatile
+    private var emphasisEffect: VibrationEffect? = null
+
+    @Volatile
+    private var initialized: Boolean = false
+
     val requests = Channel<Boolean>(capacity = Channel.CONFLATED)
 
-    init {
-        if (hasHardwareVibrator && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val hasAmp = runCatching { vibrator?.hasAmplitudeControl() == true }.getOrDefault(false)
-            shortEffect = VibrationEffect.createOneShot(
-                34L,
-                if (hasAmp) 155 else VibrationEffect.DEFAULT_AMPLITUDE
-            )
-            emphasisEffect = VibrationEffect.createOneShot(
-                88L,
-                if (hasAmp) 245 else VibrationEffect.DEFAULT_AMPLITUDE
-            )
-        } else {
-            shortEffect = null
-            emphasisEffect = null
+    fun warmUpOffMainThread() {
+        if (initialized) return
+        synchronized(this) {
+            if (initialized) return
+            val vib = resolveKeyVibrator(appContext)
+            val hasVib = runCatching { vib?.hasVibrator() == true }.getOrDefault(false)
+            if (hasVib && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val hasAmp = runCatching { vib?.hasAmplitudeControl() == true }.getOrDefault(false)
+                shortEffect = VibrationEffect.createOneShot(
+                    34L,
+                    if (hasAmp) 155 else VibrationEffect.DEFAULT_AMPLITUDE
+                )
+                emphasisEffect = VibrationEffect.createOneShot(
+                    88L,
+                    if (hasAmp) 245 else VibrationEffect.DEFAULT_AMPLITUDE
+                )
+            }
+            vibrator = vib
+            hasHardwareVibrator = hasVib
+            initialized = true
         }
     }
 
@@ -357,13 +373,25 @@ class KeyVibrationEngine(context: Context) {
     }
 }
 
+private object SharedKeyVibrationEngineHolder {
+    @Volatile
+    private var instance: KeyVibrationEngine? = null
+
+    fun get(appContext: Context): KeyVibrationEngine {
+        return instance ?: synchronized(this) {
+            instance ?: KeyVibrationEngine(appContext.applicationContext).also { instance = it }
+        }
+    }
+}
+
 @Composable
 fun rememberKeyVibrationEngine(): KeyVibrationEngine {
     val appContext = LocalContext.current.applicationContext
-    val engine = remember(appContext) { KeyVibrationEngine(appContext) }
+    val engine = remember(appContext) { SharedKeyVibrationEngineHolder.get(appContext) }
     LaunchedEffect(engine) {
-        if (!engine.hasHardwareVibrator) return@LaunchedEffect
         launch(Dispatchers.Default) {
+            engine.warmUpOffMainThread()
+            if (!engine.hasHardwareVibrator) return@launch
             for (isEmphasis in engine.requests) {
                 engine.executeHardwareVibrate(isEmphasis)
             }
@@ -513,14 +541,16 @@ fun PhotorealisticKeypad(
     vibrationEngine: KeyVibrationEngine = rememberKeyVibrationEngine(),
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
-    val sci1stAtlas = ImageBitmap.imageResource(id = R.drawable.img_sci_keys_1st)
-    val sci2ndAtlas = ImageBitmap.imageResource(id = R.drawable.img_sci_keys_2nd)
-    val sciRadBitmap = ImageBitmap.imageResource(id = R.drawable.img_sci_key_rad)
-    val sciHypAtlas = ImageBitmap.imageResource(id = R.drawable.img_sci_keys_hyp)
+    val isSciImmediate = keypadMode == KeypadMode.SCIENTIFIC
+    val sci1stAtlas = rememberAsyncDeskImageBitmap(resId = R.drawable.img_sci_keys_1st, immediate = isSciImmediate)
+    val sci2ndAtlas = rememberAsyncDeskImageBitmap(resId = R.drawable.img_sci_keys_2nd, immediate = isSciImmediate)
+    val sciRadBitmap = rememberAsyncDeskImageBitmap(resId = R.drawable.img_sci_key_rad, immediate = isSciImmediate)
+    val sciHypAtlas = rememberAsyncDeskImageBitmap(resId = R.drawable.img_sci_keys_hyp, immediate = isSciImmediate)
 
     val fingerController = remember(scope) { FingerOverlayController(scope) }
     SideEffect {
@@ -683,45 +713,51 @@ fun PhotorealisticKeypad(
 
     // Pre-computed exact integer crop offsets dynamically derived from actual bitmap dimensions
     // so atlas slicing remains pixel-exact across all densities and drawable-nodpi WebP assets.
-    val sciAtlasCellW = (sci1stAtlas.width / 4).coerceAtLeast(1)
-    val sciAtlasCellH = (sci1stAtlas.height / 5).coerceAtLeast(1)
+    val sci1stW = sci1stAtlas?.width ?: 1024
+    val sci1stH = sci1stAtlas?.height ?: 1280
+    val sciAtlasCellW = (sci1stW / 4).coerceAtLeast(1)
+    val sciAtlasCellH = (sci1stH / 5).coerceAtLeast(1)
     val sciAtlasInsetX = (sciAtlasCellW * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
     val sciAtlasInsetY = (sciAtlasCellH * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
-    val sciCellOffsets = remember(sci1stAtlas.width, sci1stAtlas.height) {
+    val sciCellOffsets = remember(sci1stW, sci1stH) {
         Array(KEY_COUNT) { idx ->
             val row = idx / 4
             val col = idx % 4
             IntOffset(col * sciAtlasCellW + sciAtlasInsetX, row * sciAtlasCellH + sciAtlasInsetY)
         }
     }
-    val sciCellSize = remember(sci1stAtlas.width, sci1stAtlas.height) {
+    val sciCellSize = remember(sci1stW, sci1stH) {
         IntSize(
             (sciAtlasCellW - sciAtlasInsetX * 2).coerceAtLeast(1),
             (sciAtlasCellH - sciAtlasInsetY * 2).coerceAtLeast(1)
         )
     }
-    val sciRadInsetX = (sciRadBitmap.width * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
-    val sciRadInsetY = (sciRadBitmap.height * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
-    val sciRadOffset = remember(sciRadBitmap.width, sciRadBitmap.height) {
+    val sciRadW = sciRadBitmap?.width ?: 256
+    val sciRadH = sciRadBitmap?.height ?: 256
+    val sciRadInsetX = (sciRadW * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciRadInsetY = (sciRadH * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
+    val sciRadOffset = remember(sciRadW, sciRadH) {
         IntOffset(sciRadInsetX, sciRadInsetY)
     }
-    val sciRadSize = remember(sciRadBitmap.width, sciRadBitmap.height) {
+    val sciRadSize = remember(sciRadW, sciRadH) {
         IntSize(
-            (sciRadBitmap.width - sciRadInsetX * 2).coerceAtLeast(1),
-            (sciRadBitmap.height - sciRadInsetY * 2).coerceAtLeast(1)
+            (sciRadW - sciRadInsetX * 2).coerceAtLeast(1),
+            (sciRadH - sciRadInsetY * 2).coerceAtLeast(1)
         )
     }
-    val sciHypCellW = (sciHypAtlas.width / 3).coerceAtLeast(1)
-    val sciHypCellH = (sciHypAtlas.height / 2).coerceAtLeast(1)
+    val sciHypW = sciHypAtlas?.width ?: 768
+    val sciHypH = sciHypAtlas?.height ?: 512
+    val sciHypCellW = (sciHypW / 3).coerceAtLeast(1)
+    val sciHypCellH = (sciHypH / 2).coerceAtLeast(1)
     val sciHypInsetX = (sciHypCellW * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
     val sciHypInsetY = (sciHypCellH * SCI_CROP_INSET / SCI_CELL_SIZE).coerceAtLeast(0)
-    val sciHypOffsets1st = remember(sciHypAtlas.width, sciHypAtlas.height) {
+    val sciHypOffsets1st = remember(sciHypW, sciHypH) {
         Array(3) { col -> IntOffset(col * sciHypCellW + sciHypInsetX, sciHypInsetY) }
     }
-    val sciHypOffsets2nd = remember(sciHypAtlas.width, sciHypAtlas.height) {
+    val sciHypOffsets2nd = remember(sciHypW, sciHypH) {
         Array(3) { col -> IntOffset(col * sciHypCellW + sciHypInsetX, sciHypCellH + sciHypInsetY) }
     }
-    val sciHypSize = remember(sciHypAtlas.width, sciHypAtlas.height) {
+    val sciHypSize = remember(sciHypW, sciHypH) {
         IntSize(
             (sciHypCellW - sciHypInsetX * 2).coerceAtLeast(1),
             (sciHypCellH - sciHypInsetY * 2).coerceAtLeast(1)
@@ -959,20 +995,43 @@ fun PhotorealisticKeypad(
                     val isModeAnimating = modeT > 0.001f && modeT < 0.999f
                     val isRestingStandard = modeT <= 0.001f
 
-                    fun resolveSciSource(idx: Int, useSecond: Boolean, useRad: Boolean, useHyp: Boolean): Triple<ImageBitmap, IntOffset, IntSize> {
+                    fun drawSciKeyFace(
+                        idx: Int,
+                        useSecond: Boolean,
+                        useRad: Boolean,
+                        useHyp: Boolean,
+                        dstOffset: IntOffset,
+                        dstSize: IntSize
+                    ) {
+                        val bmp: ImageBitmap
+                        val srcOff: IntOffset
+                        val srcSz: IntSize
                         if (idx == 1 && useRad) {
-                            return Triple(sciRadBitmap, sciRadOffset, sciRadSize)
-                        }
-                        if (useHyp && idx in 4..6) {
+                            bmp = sciRadBitmap ?: DeskTextureCache.getOrLoad(context, R.drawable.img_sci_key_rad)
+                            srcOff = sciRadOffset
+                            srcSz = sciRadSize
+                        } else if (useHyp && idx in 4..6) {
                             val col = idx - 4
-                            val off = if (useSecond) sciHypOffsets2nd[col] else sciHypOffsets1st[col]
-                            return Triple(sciHypAtlas, off, sciHypSize)
-                        }
-                        return if (useSecond) {
-                            Triple(sci2ndAtlas, sciCellOffsets[idx], sciCellSize)
+                            bmp = sciHypAtlas ?: DeskTextureCache.getOrLoad(context, R.drawable.img_sci_keys_hyp)
+                            srcOff = if (useSecond) sciHypOffsets2nd[col] else sciHypOffsets1st[col]
+                            srcSz = sciHypSize
+                        } else if (useSecond) {
+                            bmp = sci2ndAtlas ?: DeskTextureCache.getOrLoad(context, R.drawable.img_sci_keys_2nd)
+                            srcOff = sciCellOffsets[idx]
+                            srcSz = sciCellSize
                         } else {
-                            Triple(sci1stAtlas, sciCellOffsets[idx], sciCellSize)
+                            bmp = sci1stAtlas ?: DeskTextureCache.getOrLoad(context, R.drawable.img_sci_keys_1st)
+                            srcOff = sciCellOffsets[idx]
+                            srcSz = sciCellSize
                         }
+                        drawImage(
+                            image = bmp,
+                            srcOffset = srcOff,
+                            srcSize = srcSz,
+                            dstOffset = dstOffset,
+                            dstSize = dstSize,
+                            filterQuality = FilterQuality.High
+                        )
                     }
 
                     for (idx in 0 until KEY_COUNT) {
@@ -1105,23 +1164,17 @@ fun PhotorealisticKeypad(
                                 Rect(dstLeft, dstTop, dstLeft + coinW, dstTop + coinH)
                             )
                             clipPath(paints.clipPath) {
+                                val coinDstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt())
+                                val coinDstSize = IntSize(coinW.roundToInt(), coinH.roundToInt())
                                 if (showScientificFace) {
-                                    val (bmp, off, sz) = resolveSciSource(idx, faceSecond, faceRad, faceHyp)
-                                    drawImage(
-                                        image = bmp,
-                                        srcOffset = off,
-                                        srcSize = sz,
-                                        dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
-                                        dstSize = IntSize(coinW.roundToInt(), coinH.roundToInt()),
-                                        filterQuality = FilterQuality.High
-                                    )
+                                    drawSciKeyFace(idx, faceSecond, faceRad, faceHyp, coinDstOffset, coinDstSize)
                                 } else {
                                     drawImage(
                                         image = chassisBitmap,
                                         srcOffset = srcOffsets[idx],
                                         srcSize = srcSizes[idx],
-                                        dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
-                                        dstSize = IntSize(coinW.roundToInt(), coinH.roundToInt()),
+                                        dstOffset = coinDstOffset,
+                                        dstSize = coinDstSize,
                                         filterQuality = FilterQuality.High
                                     )
                                 }
@@ -1223,23 +1276,17 @@ fun PhotorealisticKeypad(
                         )
 
                         clipPath(paints.clipPath) {
+                            val keyDstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt())
+                            val keyDstSize = IntSize(dstWidth.roundToInt(), dstHeight.roundToInt())
                             if (showScientificFace) {
-                                val (bmp, off, sz) = resolveSciSource(idx, faceSecond, faceRad, faceHyp)
-                                drawImage(
-                                    image = bmp,
-                                    srcOffset = off,
-                                    srcSize = sz,
-                                    dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
-                                    dstSize = IntSize(dstWidth.roundToInt(), dstHeight.roundToInt()),
-                                    filterQuality = FilterQuality.High
-                                )
+                                drawSciKeyFace(idx, faceSecond, faceRad, faceHyp, keyDstOffset, keyDstSize)
                             } else {
                                 drawImage(
                                     image = chassisBitmap,
                                     srcOffset = srcOffsets[idx],
                                     srcSize = srcSizes[idx],
-                                    dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
-                                    dstSize = IntSize(dstWidth.roundToInt(), dstHeight.roundToInt()),
+                                    dstOffset = keyDstOffset,
+                                    dstSize = keyDstSize,
                                     filterQuality = FilterQuality.High
                                 )
                             }
@@ -1378,7 +1425,7 @@ private fun FingertipPressOverlay(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val fingerBitmap = ImageBitmap.imageResource(id = R.drawable.img_fingertip_cutout)
+    val fingerBitmap = rememberAsyncDeskImageBitmap(resId = R.drawable.img_fingertip_cutout, immediate = false)
     val fingerCd = stringResource(id = R.string.cd_fingertip_press)
 
     // Uniformly scale fingertip size proportionally to actual key width (~60% of key width)
@@ -1461,28 +1508,30 @@ private fun FingertipPressOverlay(
             }
         }
 
-        Image(
-            bitmap = fingerBitmap,
-            contentDescription = fingerCd,
-            contentScale = ContentScale.Fit,
-            filterQuality = FilterQuality.High,
-            modifier = Modifier
-                .size(fingerSizeDp)
-                .graphicsLayer {
-                    val a = controller.fingerAlpha.value
-                    alpha = a * 0.98f
-                    if (a > 0.005f) {
-                        val target = controller.targetCenter
-                        val depth = controller.fingerPressDepth.value
-                        transformOrigin = TransformOrigin(0.365f, 0.345f)
-                        translationX = target.x - anchorX
-                        translationY = target.y - anchorY + (maxPressShiftPx * depth)
-                        val scale = 1.02f - (0.045f * depth)
-                        scaleX = -scale
-                        scaleY = scale
+        if (fingerBitmap != null) {
+            Image(
+                bitmap = fingerBitmap,
+                contentDescription = fingerCd,
+                contentScale = ContentScale.Fit,
+                filterQuality = FilterQuality.High,
+                modifier = Modifier
+                    .size(fingerSizeDp)
+                    .graphicsLayer {
+                        val a = controller.fingerAlpha.value
+                        alpha = a * 0.98f
+                        if (a > 0.005f) {
+                            val target = controller.targetCenter
+                            val depth = controller.fingerPressDepth.value
+                            transformOrigin = TransformOrigin(0.365f, 0.345f)
+                            translationX = target.x - anchorX
+                            translationY = target.y - anchorY + (maxPressShiftPx * depth)
+                            val scale = 1.02f - (0.045f * depth)
+                            scaleX = -scale
+                            scaleY = scale
+                        }
                     }
-                }
-        )
+            )
+        }
     }
 }
 

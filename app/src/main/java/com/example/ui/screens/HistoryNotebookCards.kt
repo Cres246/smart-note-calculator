@@ -37,6 +37,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -73,6 +74,7 @@ import com.example.ui.viewmodel.AutoCategorySummary
 import com.example.ui.viewmodel.FormattedHistoryToken
 import com.example.ui.viewmodel.HistoryCardUiModel
 import com.example.ui.viewmodel.HistoryGroupSummary
+import kotlinx.coroutines.CoroutineScope
 
 // Two-layer feathered bright-white ruled notebook cards: balanced crisp white concentrated
 // through the card center with gentle paper translucency, tapering softly toward the edges
@@ -163,6 +165,19 @@ private val SpanParenStyle = SpanStyle(
     fontSize = 14.sp,
     color = FountainPenBlue
 )
+private val CardBadgeBaseTextStyle = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontSize = 9.5.sp,
+    fontWeight = FontWeight.SemiBold,
+    platformStyle = CardNoFontPadding
+)
+private val CardGroupChipTextStyle = TextStyle(
+    fontFamily = PlusJakartaFontFamily,
+    fontSize = 9.sp,
+    fontWeight = FontWeight.SemiBold,
+    color = ForestInk,
+    platformStyle = CardNoFontPadding
+)
 
 private val GroupTitleTextStyle = TextStyle(
     fontFamily = EditorialFontFamily,
@@ -200,6 +215,60 @@ private val GroupSumValueStyle = TextStyle(
     platformStyle = CardNoFontPadding
 )
 
+private val SharedCardRuleBrush = Brush.horizontalGradient(
+    colorStops = arrayOf(
+        0.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f),
+        0.09f to Color(0xFF8AA4B8).copy(alpha = 0.47f),
+        0.91f to Color(0xFF8AA4B8).copy(alpha = 0.47f),
+        1.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f)
+    )
+)
+private val SharedCardHaloBrush = Brush.horizontalGradient(
+    colorStops = arrayOf(
+        0.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f),
+        0.09f to Color(0xFF8AA4B8).copy(alpha = 0.085f),
+        0.91f to Color(0xFF8AA4B8).copy(alpha = 0.085f),
+        1.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f)
+    )
+)
+
+/**
+ * Density-keyed shared native Paint & BlurMaskFilter bundle for [whiterRuledPaperCard].
+ * Eliminates per-card native BlurMaskFilter and Paint allocations across 10,000+ scrolled cards.
+ */
+private class WhiterCardDrawMetrics(density: Float) {
+    val densityValue: Float = density
+    val ruleStrokePx: Float = 0.85f * density
+    val haloStrokePx: Float = 1.9f * density
+    val outerInsetX: Float = 4.8f * density
+    val outerInsetY: Float = 5.8f * density
+    val outerCornerPx: Float = 15f * density
+    val coreInsetX: Float = 10f * density
+    val coreInsetY: Float = 7.5f * density
+    val coreCornerPx: Float = 16f * density
+    val outerWhitePaint: AndroidPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = WhiterCardOuterTint.toArgb()
+        maskFilter = BlurMaskFilter(10.5f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+    val coreWhitePaint: AndroidPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+        color = WhiterCardCoreTint.toArgb()
+        maskFilter = BlurMaskFilter(9f * density, BlurMaskFilter.Blur.NORMAL)
+    }
+}
+
+private object WhiterCardDrawCache {
+    @Volatile
+    private var cached: WhiterCardDrawMetrics? = null
+
+    fun forDensity(density: Float): WhiterCardDrawMetrics {
+        val current = cached
+        if (current != null && current.densityValue == density) return current
+        val created = WhiterCardDrawMetrics(density)
+        cached = created
+        return created
+    }
+}
+
 /**
  * Top-anchored line-grid snap: rounds measured height up to an exact integer multiple of [linePx]
  * and places content at y = 0 (never half-line centered) so internal rows remain pixel-locked to
@@ -217,92 +286,54 @@ internal fun Modifier.snapHeightToLineGridTop(linePx: Int): Modifier = this.layo
 }
 
 /**
- * Borderless bright-white ruled notebook card modifier (`drawWithCache`, 0 per-frame allocations):
+ * Borderless bright-white ruled notebook card modifier (`drawWithCache`, 0 per-card Paint/Blur allocations):
  * stacks two softly feathered concentric white washes so the center is noticeably brighter while
  * the edges and corners near the ruled lines fade deeply into the paper, letting the notebook's
  * blue ruled lines stand out cleanly.
  */
 internal fun Modifier.whiterRuledPaperCard(linePx: Int): Modifier = this.drawWithCache {
-    val ruleStrokePx = 0.85.dp.toPx()
-    val haloStrokePx = 1.9.dp.toPx()
+    val metrics = WhiterCardDrawCache.forDensity(density)
     val step = linePx.coerceAtLeast(1).toFloat()
-
-    // Outer gentle fade: wide soft dissolve near corners and top/bottom ruled lines
-    val outerInsetX = 4.8.dp.toPx()
-    val outerInsetY = 5.8.dp.toPx()
-    val outerCornerPx = 15.dp.toPx()
-    val outerWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = WhiterCardOuterTint.toArgb()
-        maskFilter = BlurMaskFilter(10.5.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-    }
-
-    // Inner bright core: clean soft white center with gentle translucency so the notebook grain breathes through
-    val coreInsetX = 10.dp.toPx()
-    val coreInsetY = 7.5.dp.toPx()
-    val coreCornerPx = 16.dp.toPx()
-    val coreWhitePaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
-        color = WhiterCardCoreTint.toArgb()
-        maskFilter = BlurMaskFilter(9.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
-    }
-
-    // Feathered horizontal blue rule overlay keeping lines crisp across the bright white center
-    // and merging invisibly into the real background lines at the faded edges
-    val cardRuleBrush = Brush.horizontalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f),
-            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.47f),
-            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.47f),
-            1.00f to Color(0xFF8AA4B8).copy(alpha = 0.02f)
-        )
-    )
-    val cardHaloBrush = Brush.horizontalGradient(
-        colorStops = arrayOf(
-            0.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f),
-            0.09f to Color(0xFF8AA4B8).copy(alpha = 0.085f),
-            0.91f to Color(0xFF8AA4B8).copy(alpha = 0.085f),
-            1.00f to Color(0xFF8AA4B8).copy(alpha = 0.01f)
-        )
-    )
 
     onDrawBehind {
         drawIntoCanvas { canvas ->
             val nc = canvas.nativeCanvas
-            if (size.width > outerInsetX * 2f && size.height > outerInsetY * 2f) {
+            if (size.width > metrics.outerInsetX * 2f && size.height > metrics.outerInsetY * 2f) {
                 nc.drawRoundRect(
-                    outerInsetX,
-                    outerInsetY,
-                    size.width - outerInsetX,
-                    size.height - outerInsetY,
-                    outerCornerPx,
-                    outerCornerPx,
-                    outerWhitePaint
+                    metrics.outerInsetX,
+                    metrics.outerInsetY,
+                    size.width - metrics.outerInsetX,
+                    size.height - metrics.outerInsetY,
+                    metrics.outerCornerPx,
+                    metrics.outerCornerPx,
+                    metrics.outerWhitePaint
                 )
             }
-            if (size.width > coreInsetX * 2f && size.height > coreInsetY * 2f) {
+            if (size.width > metrics.coreInsetX * 2f && size.height > metrics.coreInsetY * 2f) {
                 nc.drawRoundRect(
-                    coreInsetX,
-                    coreInsetY,
-                    size.width - coreInsetX,
-                    size.height - coreInsetY,
-                    coreCornerPx,
-                    coreCornerPx,
-                    coreWhitePaint
+                    metrics.coreInsetX,
+                    metrics.coreInsetY,
+                    size.width - metrics.coreInsetX,
+                    size.height - metrics.coreInsetY,
+                    metrics.coreCornerPx,
+                    metrics.coreCornerPx,
+                    metrics.coreWhitePaint
                 )
             }
         }
         var y = step
         while (y < size.height - 0.5f) {
             drawLine(
-                brush = cardHaloBrush,
+                brush = SharedCardHaloBrush,
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
-                strokeWidth = haloStrokePx
+                strokeWidth = metrics.haloStrokePx
             )
             drawLine(
-                brush = cardRuleBrush,
+                brush = SharedCardRuleBrush,
                 start = Offset(0f, y),
                 end = Offset(size.width, y),
-                strokeWidth = ruleStrokePx
+                strokeWidth = metrics.ruleStrokePx
             )
             y += step
         }
@@ -337,6 +368,7 @@ internal fun LedgerGroupCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { }
             .snapHeightToLineGridTop(linePx)
             .whiterRuledPaperCard(linePx = linePx)
             .clip(CardSlipCornerShape)
@@ -488,6 +520,7 @@ internal fun LedgerAutoCategoryCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { }
             .snapHeightToLineGridTop(linePx)
             .whiterRuledPaperCard(linePx = linePx)
             .clip(CardSlipCornerShape)
@@ -597,7 +630,8 @@ internal fun LedgerHistoryCard(
     onTapEntry: (HistoryEntity) -> Unit,
     onAssignGroup: (HistoryEntity) -> Unit,
     onDeleteEntry: (HistoryEntity) -> Unit,
-    isRemoveFromGroupMode: Boolean
+    isRemoveFromGroupMode: Boolean,
+    gestureScope: CoroutineScope = rememberCoroutineScope()
 ) {
     val entry = model.entry
     val (categoryBadge, badgeColor) = when (entry.category) {
@@ -612,7 +646,6 @@ internal fun LedgerHistoryCard(
         badgeColor
     }
 
-    val cardGestureScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
     // Softly feathered bright-white ruled notebook paper card locked to exact 24dp ruled lines.
@@ -621,13 +654,14 @@ internal fun LedgerHistoryCard(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { }
             .snapHeightToLineGridTop(linePx)
             .whiterRuledPaperCard(linePx = linePx)
             .clip(CardSlipCornerShape)
             .testTag("history_entry_${entry.id}")
             .appTapOrLongPress(
                 key = entry.id,
-                scope = cardGestureScope,
+                scope = gestureScope,
                 onTap = { onTapEntry(entry) },
                 onLongPress = {
                     if (model.detailNotesLine.isNotBlank()) {
@@ -679,13 +713,8 @@ internal fun LedgerHistoryCard(
                         ) {
                             Text(
                                 text = categoryBadge,
-                                style = TextStyle(
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontSize = 9.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = badgeColor,
-                                    platformStyle = CardNoFontPadding
-                                ),
+                                style = CardBadgeBaseTextStyle,
+                                color = badgeColor,
                                 maxLines = 1
                             )
                         }
@@ -701,13 +730,7 @@ internal fun LedgerHistoryCard(
                         ) {
                             Text(
                                 text = model.groupBadgeText,
-                                style = TextStyle(
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = ForestInk,
-                                    platformStyle = CardNoFontPadding
-                                ),
+                                style = CardGroupChipTextStyle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
