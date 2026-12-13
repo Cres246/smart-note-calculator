@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -106,6 +107,8 @@ import com.example.ui.theme.TerracottaAccent
 import com.example.ui.theme.UnitCheaperGreen
 import com.example.ui.theme.UnitCheaperGreenWash
 import com.example.ui.viewmodel.CalculatorUiState
+import com.example.ui.viewmodel.MathNotebookUiState
+import com.example.ui.viewmodel.toMathNotebookState
 import com.example.util.AppLocale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -137,7 +140,6 @@ private val TargetGridSquare = 24.dp
  *   large, bold ETA finish time (`~14:35`).
  * - Section 2 (BOTTOM): Doğru / Ters Orantı — clean, spacious 2×2 matrix (`A`, `B`, `C` ↔ `Sonuç`).
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MathNotebookSurface(
     state: CalculatorUiState,
@@ -161,7 +163,52 @@ fun MathNotebookSurface(
         unitB: UnitPriceUnit?,
         priceB: String?
     ) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDeskPanning: Boolean = false,
+    isSurfaceVisible: Boolean = true
+) {
+    MathNotebookSurface(
+        state = state.toMathNotebookState(),
+        onReturnToCalculator = onReturnToCalculator,
+        onSelectProportionMode = onSelectProportionMode,
+        onUpdateProportion = onUpdateProportion,
+        onSendValueToCalc = onSendValueToCalc,
+        onUpdateDownload = onUpdateDownload,
+        onSelectUnitPriceCategory = onSelectUnitPriceCategory,
+        onUpdateUnitPrice = onUpdateUnitPrice,
+        modifier = modifier,
+        isDeskPanning = isDeskPanning,
+        isSurfaceVisible = isSurfaceVisible
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun MathNotebookSurface(
+    state: MathNotebookUiState,
+    onReturnToCalculator: () -> Unit,
+    onSelectProportionMode: (ProportionMode) -> Unit,
+    onUpdateProportion: (a: String?, b: String?, c: String?, x: String?) -> Unit,
+    onSendValueToCalc: (canonical: String, label: String, detail: String) -> Unit,
+    onUpdateDownload: (
+        totalSize: String?,
+        sizeUnit: FileSizeUnit?,
+        downloaded: String?,
+        speed: String?,
+        speedUnit: SpeedUnit?
+    ) -> Unit,
+    onSelectUnitPriceCategory: (UnitPriceCategory) -> Unit,
+    onUpdateUnitPrice: (
+        qtyA: String?,
+        unitA: UnitPriceUnit?,
+        priceA: String?,
+        qtyB: String?,
+        unitB: UnitPriceUnit?,
+        priceB: String?
+    ) -> Unit,
+    modifier: Modifier = Modifier,
+    isDeskPanning: Boolean = false,
+    isSurfaceVisible: Boolean = true
 ) {
     val context = LocalContext.current
     val isTurkish = AppLocale.isTurkish(context)
@@ -184,7 +231,9 @@ fun MathNotebookSurface(
         contentAlignment = Alignment.Center
     ) {
         PhotorealisticNotebookShell(
-            contentDescription = stringResource(id = R.string.cd_math_notebook)
+            contentDescription = stringResource(id = R.string.cd_math_notebook),
+            isDeskPanning = isDeskPanning,
+            isSurfaceVisible = isSurfaceVisible
         ) {
             // Exact even-pixel square pitch so full squares (1x) and half-squares (0.5x) never drift!
             val gridPxInt = ((with(density) { TargetGridSquare.toPx() }.roundToInt().coerceAtLeast(18)) / 2) * 2
@@ -198,17 +247,22 @@ fun MathNotebookSurface(
             // Exact IME overlap inside the notebook sheet: subtracts the outer Box's navigationBarsPadding +
             // 8dp vertical margin + PhotorealisticNotebookShell's 6dp bottom edge so the scrollable Column
             // terminates at the EXACT top edge of the keyboard with ZERO notebook texture overlapping bottom boxes!
-            val imeBottomPx = WindowInsets.ime.getBottom(density)
-            val navBottomPx = WindowInsets.navigationBars.getBottom(density)
-            val shellBottomExtraPx = with(density) { (8.dp + 6.dp).roundToPx() }
-            val effectiveImeBottomPx = (imeBottomPx - navBottomPx - shellBottomExtraPx).coerceAtLeast(0)
+            // Gated on `isSurfaceVisible` so opening the IME on Calculator/History never recomposes offscreen Math.
+            val effectiveImeBottomPx = if (isSurfaceVisible) {
+                val imeBottomPx = WindowInsets.ime.getBottom(density)
+                val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+                val shellBottomExtraPx = with(density) { (8.dp + 6.dp).roundToPx() }
+                (imeBottomPx - navBottomPx - shellBottomExtraPx).coerceAtLeast(0)
+            } else {
+                0
+            }
             val effectiveImeBottomDp = with(density) { effectiveImeBottomPx.toDp() }
             val viewportHeightPx = constraints.maxHeight
 
             // Gently scroll Proportion (and Unit Price) upward once the keyboard opens so all fields in
             // the focused section remain comfortably visible and easy to select above the keyboard.
-            LaunchedEffect(focusedSection, effectiveImeBottomPx) {
-                if (effectiveImeBottomPx <= gridPxInt * 2) return@LaunchedEffect
+            LaunchedEffect(isSurfaceVisible, focusedSection, effectiveImeBottomPx) {
+                if (!isSurfaceVisible || effectiveImeBottomPx <= gridPxInt * 2) return@LaunchedEffect
                 delay(45L)
                 val visibleHeightAboveIme = (viewportHeightPx - effectiveImeBottomPx).coerceAtLeast(gridPxInt * 8)
                 when (focusedSection) {
@@ -252,50 +306,68 @@ fun MathNotebookSurface(
             val gapWidthDp = squaresDp(gapCols)
             val contentWidthDp = squaresDp(totalGridCols)
 
-            // Crisp zoomed-in 24dp offset-printed graph squares synced 1:1 with scroll
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val strokePx = 0.78.dp.toPx()
-                val majorStrokePx = 0.96.dp.toPx()
-                val haloStrokePx = 1.9.dp.toPx()
-                val marginX = gridPx
-
-                var x = marginX
-                var colIdx = 0
-                while (x <= size.width + 0.5f) {
-                    val isMajor = colIdx > 0 && colIdx % 5 == 0
-                    drawLine(GridHaloBlue, Offset(x, 0f), Offset(x, size.height), haloStrokePx)
-                    drawLine(
-                        color = if (isMajor) GridMajorBlue else GridInkBlue,
-                        start = Offset(x, 0f),
-                        end = Offset(x, size.height),
-                        strokeWidth = if (isMajor) majorStrokePx else strokePx
-                    )
-                    x += gridPx
-                    colIdx++
-                }
-
-                val scrollRowOffset = scrollState.value / gridPxInt
-                val scrollMod = (scrollState.value % gridPxInt).toFloat()
-                var y = -scrollMod
-                var rowIdx = scrollRowOffset
-                while (y <= size.height + 0.5f) {
-                    if (y >= 0f) {
-                        val isMajor = rowIdx > 0 && rowIdx % 5 == 0
-                        drawLine(GridHaloBlue, Offset(0f, y), Offset(size.width, y), haloStrokePx)
-                        drawLine(
-                            color = if (isMajor) GridMajorBlue else GridInkBlue,
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = if (isMajor) majorStrokePx else strokePx
-                        )
+            // Crisp zoomed-in 24dp offset-printed graph squares:
+            // Split dynamic scroll-synced horizontal lines from static vertical lines + red margin
+            // so vertical scrolling never redraws static vertical columns or red margin!
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val strokePx = 0.78.dp.toPx()
+                        val majorStrokePx = 0.96.dp.toPx()
+                        val haloStrokePx = 1.9.dp.toPx()
+                        onDrawBehind {
+                            val scrollRowOffset = scrollState.value / gridPxInt
+                            val scrollMod = (scrollState.value % gridPxInt).toFloat()
+                            var y = -scrollMod
+                            var rowIdx = scrollRowOffset
+                            while (y <= size.height + 0.5f) {
+                                if (y >= 0f) {
+                                    val isMajor = rowIdx > 0 && rowIdx % 5 == 0
+                                    drawLine(GridHaloBlue, Offset(0f, y), Offset(size.width, y), haloStrokePx)
+                                    drawLine(
+                                        color = if (isMajor) GridMajorBlue else GridInkBlue,
+                                        start = Offset(0f, y),
+                                        end = Offset(size.width, y),
+                                        strokeWidth = if (isMajor) majorStrokePx else strokePx
+                                    )
+                                }
+                                y += gridPx
+                                rowIdx++
+                            }
+                        }
                     }
-                    y += gridPx
-                    rowIdx++
-                }
-
-                drawLine(MarginHaloRed, Offset(marginX, 0f), Offset(marginX, size.height), 2.6.dp.toPx())
-                drawLine(MarginRuleRed, Offset(marginX, 0f), Offset(marginX, size.height), 1.15.dp.toPx())
-            }
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val strokePx = 0.78.dp.toPx()
+                        val majorStrokePx = 0.96.dp.toPx()
+                        val haloStrokePx = 1.9.dp.toPx()
+                        val marginHaloPx = 2.6.dp.toPx()
+                        val marginRulePx = 1.15.dp.toPx()
+                        val marginX = gridPx
+                        onDrawBehind {
+                            var x = marginX
+                            var colIdx = 0
+                            while (x <= size.width + 0.5f) {
+                                val isMajor = colIdx > 0 && colIdx % 5 == 0
+                                drawLine(GridHaloBlue, Offset(x, 0f), Offset(x, size.height), haloStrokePx)
+                                drawLine(
+                                    color = if (isMajor) GridMajorBlue else GridInkBlue,
+                                    start = Offset(x, 0f),
+                                    end = Offset(x, size.height),
+                                    strokeWidth = if (isMajor) majorStrokePx else strokePx
+                                )
+                                x += gridPx
+                                colIdx++
+                            }
+                            drawLine(MarginHaloRed, Offset(marginX, 0f), Offset(marginX, size.height), marginHaloPx)
+                            drawLine(MarginRuleRed, Offset(marginX, 0f), Offset(marginX, size.height), marginRulePx)
+                        }
+                    }
+            )
 
             // Grid-locked orderly content (bottom padding matches exact keyboard top pixel — zero clipping!)
             Column(

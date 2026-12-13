@@ -273,6 +273,8 @@ private fun DrawScope.drawLcdBar(
     )
 }
 
+private val LocalLcdCursorActive = androidx.compose.runtime.compositionLocalOf { true }
+
 /**
  * Authentic vintage Casio segmented monochrome black blinking digital cursor.
  * Drawn as two stacked crisp LCD vertical segments separated by a clean center gap,
@@ -284,9 +286,11 @@ private fun CasioDigitalCursor(
     height: Dp = 32.dp,
     modifier: Modifier = Modifier
 ) {
+    val isCursorActive = LocalLcdCursorActive.current
     var visible by remember(resetKey) { mutableStateOf(true) }
-    LaunchedEffect(resetKey) {
+    LaunchedEffect(resetKey, isCursorActive) {
         visible = true
+        if (!isCursorActive) return@LaunchedEffect
         while (true) {
             delay(540L)
             visible = false
@@ -966,6 +970,7 @@ fun ExpressionDisplayCanvas(
     angleMode: AngleMode = AngleMode.DEG,
     isSecondMode: Boolean = false,
     isHypMode: Boolean = false,
+    isCursorActive: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val scrollState = rememberScrollState()
@@ -1016,6 +1021,7 @@ fun ExpressionDisplayCanvas(
 
     val showLcdModeStrip = keypadMode == KeypadMode.SCIENTIFIC || angleMode == AngleMode.RAD || isSecondMode || isHypMode
 
+    androidx.compose.runtime.CompositionLocalProvider(LocalLcdCursorActive provides isCursorActive) {
     Box(modifier = modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Subtle authentic Casio monochrome LCD status indicators (DEG/RAD, 2nd, HYP) when scientific active
@@ -1380,7 +1386,7 @@ fun ExpressionDisplayCanvas(
                     onLiveChange = { label, detail ->
                         onLiveTokenAnnotation(token.id, label, detail)
                     },
-                    onLongPressCategory = { noteLabel, currentCatId ->
+                    onTapCategory = { noteLabel, currentCatId ->
                         onOpenCategoryPicker(noteLabel, currentCatId, token.id)
                     },
                     onClose = { label, detail ->
@@ -1389,6 +1395,7 @@ fun ExpressionDisplayCanvas(
                 )
             }
         }
+    }
     }
 }
 
@@ -2134,15 +2141,13 @@ fun TokenDetailPopover(
 private fun DirectTokenNoteEditor(
     token: ExprToken.NumberToken,
     onLiveChange: (label: String, detailNote: String) -> Unit,
-    onLongPressCategory: (noteLabel: String, currentCategoryId: String) -> Unit,
+    onTapCategory: (noteLabel: String, currentCategoryId: String) -> Unit,
     onClose: (label: String, detailNote: String) -> Unit
 ) {
     var labelText by remember(token.id) { mutableStateOf(token.label) }
     var detailText by remember(token.id) { mutableStateOf(token.detailNote) }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
-    val haptic = LocalHapticFeedback.current
-    val gestureScope = rememberCoroutineScope()
     val isTurkish = AppLocale.isTurkish(LocalContext.current)
     val liveCategory = remember(token.categoryId, labelText) {
         if (labelText.isNotBlank() && token.categoryId.isNotEmpty()) {
@@ -2151,9 +2156,6 @@ private fun DirectTokenNoteEditor(
             null
         }
     }
-    val currentLabelText by rememberUpdatedState(labelText)
-    val currentLiveCategoryId by rememberUpdatedState(liveCategory?.id.orEmpty())
-    val currentOnLongPressCategory by rememberUpdatedState(onLongPressCategory)
 
     // Long-press immediately focuses input and pops open the soft keyboard!
     LaunchedEffect(token.id) {
@@ -2206,28 +2208,10 @@ private fun DirectTokenNoteEditor(
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(accent.copy(alpha = 0.13f))
                                 .border(0.85.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                                .semantics {
-                                    onLongClick {
-                                        if (currentLiveCategoryId.isNotEmpty()) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            keyboardController?.hide()
-                                            currentOnLongPressCategory(currentLabelText, currentLiveCategoryId)
-                                        }
-                                        true
-                                    }
+                                .clickable {
+                                    keyboardController?.hide()
+                                    onTapCategory(labelText, liveCategory.id)
                                 }
-                                .tapOrTimedLongPress(
-                                    key = token.id,
-                                    scope = gestureScope,
-                                    onTap = {},
-                                    onLongPress = {
-                                        if (currentLiveCategoryId.isNotEmpty()) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            keyboardController?.hide()
-                                            currentOnLongPressCategory(currentLabelText, currentLiveCategoryId)
-                                        }
-                                    }
-                                )
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                 .testTag("note_editor_category_pill"),
                             verticalAlignment = Alignment.CenterVertically

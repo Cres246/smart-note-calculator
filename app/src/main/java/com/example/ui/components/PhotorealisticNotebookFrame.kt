@@ -3,8 +3,6 @@ package com.example.ui.components
 import android.graphics.Bitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxWithConstraintsScope
@@ -13,8 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
@@ -23,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -30,19 +28,25 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.DeskWoodShadow
+import kotlin.math.roundToInt
 
 /**
  * Generates a subtle tileable archival cotton-fiber paper micro-grain bitmap once per process.
  * Neutral grayscale modulation preserves the exact underlying paper color while adding tactile tooth.
  */
-private object CottonPaperGrainCache {
+internal object CottonPaperGrainCache {
     val tile: ImageBitmap by lazy {
         val size = 128
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -82,7 +86,18 @@ private object CottonPaperGrainCache {
             }
         }
         bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+        runCatching { bmp.prepareToDraw() }
         bmp.asImageBitmap()
+    }
+
+    val brush: ShaderBrush by lazy {
+        ShaderBrush(
+            ImageShader(
+                image = tile,
+                tileModeX = TileMode.Repeated,
+                tileModeY = TileMode.Repeated
+            )
+        )
     }
 }
 
@@ -93,6 +108,8 @@ private val NotebookPageShape = RoundedCornerShape(
     bottomEnd = 10.dp
 )
 
+private val PaperBrighteningVeil = Color(0x28FFFFFF)
+
 /**
  * Shared 120Hz zero-allocation Photorealistic Physical Notebook Shell.
  *
@@ -102,22 +119,20 @@ private val NotebookPageShape = RoundedCornerShape(
  * - Realistic 3D stacked paper block fore-edges (right & bottom micro-sheet striations + linen cover lip).
  * - Concave left binding gutter shadow, subtle saddle-stitch thread marks, and natural page-swell sheen.
  * - Tiled archival cotton-fiber micro-tooth and directional overhead studio lighting (zero color shift).
+ * - Flattens the static 8-layer paper base into a 1:1 native-pixel GPU layer while viewing/scrolling,
+ *   and elevates the clipped page into a single 1:1 GPU quad during active desk panning without ever
+ *   clipping the outer desk shadows or reducing texture clarity.
  */
 @Composable
 fun PhotorealisticNotebookShell(
     contentDescription: String,
     modifier: Modifier = Modifier,
+    isDeskPanning: Boolean = false,
+    isSurfaceVisible: Boolean = true,
     pageContent: @Composable BoxWithConstraintsScope.() -> Unit
 ) {
-    val cottonGrainBrush = remember {
-        ShaderBrush(
-            ImageShader(
-                image = CottonPaperGrainCache.tile,
-                tileModeX = TileMode.Repeated,
-                tileModeY = TileMode.Repeated
-            )
-        )
-    }
+    val paperBitmap = rememberDeskImageBitmap(resId = R.drawable.img_ledger_paper)
+    val cottonGrainBrush = CottonPaperGrainCache.brush
 
     Box(
         modifier = modifier
@@ -241,28 +256,44 @@ fun PhotorealisticNotebookShell(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(NotebookPageShape)
+                .graphicsLayer {
+                    compositingStrategy = if (isDeskPanning) {
+                        CompositingStrategy.Offscreen
+                    } else {
+                        CompositingStrategy.Auto
+                    }
+                }
         ) {
-            // 1. Exact approved whitish-cotton archival paper base (preserves exact tone 1:1)
-            Image(
-                painter = painterResource(id = R.drawable.img_ledger_paper),
-                contentDescription = contentDescription,
-                alignment = Alignment.TopCenter,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
+            // 1. Unified static archival paper base: full-res `img_ledger_paper` (ContentScale.Crop +
+            //    Alignment.TopCenter) + `0x28FFFFFF` veil + cotton-fiber grain + studio page lighting +
+            //    stitched left spine + crisp sunlit bevels, cached in a single 1:1 GPU layer while visible.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x28FFFFFF))
-            )
-
-            // 2. Tactile cotton-fiber grain + realistic studio page lighting & stitched left spine (cached once per size)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
+                    .semantics {
+                        this.contentDescription = contentDescription
+                        role = Role.Image
+                    }
+                    .graphicsLayer {
+                        compositingStrategy = if (isSurfaceVisible && !isDeskPanning) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                    }
                     .drawWithCache {
                         val w = size.width
                         val h = size.height
+                        val srcW = paperBitmap.width.toFloat().coerceAtLeast(1f)
+                        val srcH = paperBitmap.height.toFloat().coerceAtLeast(1f)
+                        val cropScale = maxOf(w / srcW, h / srcH)
+                        val drawnW = srcW * cropScale
+                        val drawnH = srcH * cropScale
+                        val paperDstOffset = IntOffset(((w - drawnW) * 0.5f).roundToInt(), 0)
+                        val paperDstSize = IntSize(
+                            drawnW.roundToInt().coerceAtLeast(1),
+                            drawnH.roundToInt().coerceAtLeast(1)
+                        )
                         val studioLightBrush = Brush.linearGradient(
                             colors = listOf(
                                 Color(0x14FFFFFF),
@@ -309,6 +340,15 @@ fun PhotorealisticNotebookShell(
                         val edgeShadowStroke = 0.9.dp.toPx()
 
                         onDrawBehind {
+                            // Exact approved whitish-cotton archival paper base (preserves exact tone 1:1)
+                            drawImage(
+                                image = paperBitmap,
+                                dstOffset = paperDstOffset,
+                                dstSize = paperDstSize,
+                                filterQuality = FilterQuality.High
+                            )
+                            drawRect(color = PaperBrighteningVeil, size = size)
+
                             // Micro cotton-paper tooth (zero color shift)
                             drawRect(brush = cottonGrainBrush, size = size)
 
@@ -378,7 +418,7 @@ fun PhotorealisticNotebookShell(
                     }
             )
 
-            // 3. Notebook-specific ruled/gridded canvas and interactive content
+            // 2. Notebook-specific ruled/gridded canvas and interactive content
             pageContent()
         }
     }
