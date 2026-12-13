@@ -1,13 +1,9 @@
 package com.example.ui.components
 
-import android.graphics.Bitmap as AndroidBitmap
 import android.graphics.BlurMaskFilter
 import android.graphics.Paint as AndroidPaint
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -39,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,18 +53,13 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.TileMode
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -80,7 +72,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
 import com.example.util.AppLocale
 import androidx.compose.ui.semantics.Role
@@ -109,7 +100,10 @@ import com.example.ui.theme.CasioLegendDark
 import com.example.ui.theme.DeskWoodShadow
 import com.example.ui.theme.Dseg14ClassicFontFamily
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.viewmodel.CalculatorSurfaceUiState
 import com.example.ui.viewmodel.CalculatorUiState
+import com.example.ui.viewmodel.toCalculatorSurfaceState
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -173,9 +167,84 @@ fun PhotorealisticCalculator(
     onOpenCategoryPicker: (noteLabel: String, currentCategoryId: String, tokenId: Long?) -> Unit = { _, _, _ -> },
     onDisplayBoundsChanged: (Rect) -> Unit = {},
     onBackspaceExtensionBoundsChanged: (Rect) -> Unit = {},
+    isDeskPanning: Boolean = false,
+    isSurfaceVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val chassisBitmap = ImageBitmap.imageResource(id = R.drawable.img_casio_chassis_photo)
+    PhotorealisticCalculator(
+        state = state.toCalculatorSurfaceState(),
+        onToggleLayout = onToggleLayout,
+        onUndoClear = onUndoClear,
+        onToggleFinger = onToggleFinger,
+        onOpenLabelArchive = onOpenLabelArchive,
+        onBackspace = onBackspace,
+        onRemoveLastToken = onRemoveLastToken,
+        onDigit = onDigit,
+        onDecimal = onDecimal,
+        onOperator = onOperator,
+        onParenthesis = onParenthesis,
+        onToggleSign = onToggleSign,
+        onClear = onClear,
+        onEquals = onEquals,
+        onToggleSecond = onToggleSecond,
+        onToggleAngleMode = onToggleAngleMode,
+        onToggleHyp = onToggleHyp,
+        onScientificFunction = onScientificFunction,
+        onConstant = onConstant,
+        onAns = onAns,
+        onRand = onRand,
+        onMoveCursor = onMoveCursor,
+        onTokenSingleTap = onTokenSingleTap,
+        onTokenLongPress = onTokenLongPress,
+        onDismissPopovers = onDismissPopovers,
+        onLiveTokenAnnotation = onLiveTokenAnnotation,
+        onSaveTokenAnnotation = onSaveTokenAnnotation,
+        onOpenCategoryPicker = onOpenCategoryPicker,
+        onDisplayBoundsChanged = onDisplayBoundsChanged,
+        onBackspaceExtensionBoundsChanged = onBackspaceExtensionBoundsChanged,
+        isDeskPanning = isDeskPanning,
+        isSurfaceVisible = isSurfaceVisible,
+        modifier = modifier
+    )
+}
+
+@Composable
+fun PhotorealisticCalculator(
+    state: CalculatorSurfaceUiState,
+    onToggleLayout: () -> Unit,
+    onUndoClear: () -> Unit,
+    onToggleFinger: () -> Unit,
+    onOpenLabelArchive: () -> Unit,
+    onBackspace: () -> Unit,
+    onRemoveLastToken: () -> Unit,
+    onDigit: (String) -> Unit,
+    onDecimal: () -> Unit,
+    onOperator: (MathOp) -> Unit,
+    onParenthesis: () -> Unit,
+    onToggleSign: () -> Unit,
+    onClear: () -> Unit,
+    onEquals: () -> Unit,
+    onToggleSecond: () -> Unit = {},
+    onToggleAngleMode: () -> Unit = {},
+    onToggleHyp: () -> Unit = {},
+    onScientificFunction: (MathFunc) -> Unit = {},
+    onConstant: (MathConst) -> Unit = {},
+    onAns: () -> Unit = {},
+    onRand: () -> Unit = {},
+    onMoveCursor: (ExprCursor) -> Unit,
+    onTokenSingleTap: (Long) -> Unit,
+    onTokenLongPress: (Long) -> Unit,
+    onDismissPopovers: () -> Unit,
+    onLiveTokenAnnotation: (Long, String, String) -> Unit,
+    onSaveTokenAnnotation: (Long, String, String) -> Unit,
+    onOpenCategoryPicker: (noteLabel: String, currentCategoryId: String, tokenId: Long?) -> Unit = { _, _, _ -> },
+    onDisplayBoundsChanged: (Rect) -> Unit = {},
+    onBackspaceExtensionBoundsChanged: (Rect) -> Unit = {},
+    isDeskPanning: Boolean = false,
+    isSurfaceVisible: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val chassisBitmap = rememberDeskImageBitmap(resId = R.drawable.img_casio_chassis_photo)
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val backspaceExtScope = rememberCoroutineScope()
@@ -220,16 +289,9 @@ fun PhotorealisticCalculator(
         }
     }
 
-    // Crop the clean, shadow-free warm pearl-cream region from the blank top brow once (0 per-frame allocs)
+    // Crop the clean, shadow-free warm pearl-cream region from the blank top brow once per process
     val (chassisTileBitmap, chassisTextureBrush) = remember(chassisBitmap) {
-        val src = chassisBitmap.asAndroidBitmap()
-        val sx = (src.width * 0.43f).toInt().coerceIn(0, (src.width - 1).coerceAtLeast(0))
-        val sy = (src.height * 0.018f).toInt().coerceIn(0, (src.height - 1).coerceAtLeast(0))
-        val sw = (src.width * 0.14f).toInt().coerceIn(1, src.width - sx)
-        val sh = (src.height * 0.044f).toInt().coerceIn(1, src.height - sy)
-        val tile = AndroidBitmap.createBitmap(src, sx, sy, sw, sh).asImageBitmap()
-        val brush = ShaderBrush(ImageShader(tile, TileMode.Mirror, TileMode.Mirror))
-        Pair(tile, brush)
+        DeskTextureCache.getOrCreateChassisTile(chassisBitmap)
     }
 
     Box(
@@ -309,7 +371,17 @@ fun PhotorealisticCalculator(
                 }
                 .padding(end = 3.dp, bottom = 6.dp)
         ) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        compositingStrategy = if (isDeskPanning) {
+                            CompositingStrategy.Offscreen
+                        } else {
+                            CompositingStrategy.Auto
+                        }
+                    }
+            ) {
                 val bodyW = maxWidth
                 val bodyH = maxHeight
 
@@ -333,7 +405,8 @@ fun PhotorealisticCalculator(
                     angleMode = state.angleMode,
                     keypadMode = state.keypadMode,
                     isHypMode = state.isHypMode,
-                    hasAnsMemory = state.hasAnsMemory
+                    hasAnsMemory = state.hasAnsMemory,
+                    isBlinkActive = isSurfaceVisible && !isDeskPanning
                 )
 
                 // 2. TOP BROW HIT TARGETS + REALISTIC TEXTURED UNDO BUTTON (Skips during digit typing!)
@@ -386,6 +459,7 @@ fun PhotorealisticCalculator(
                         angleMode = state.angleMode,
                         isSecondMode = state.isSecondMode,
                         isHypMode = state.isHypMode,
+                        isCursorActive = isSurfaceVisible && !isDeskPanning,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -417,9 +491,12 @@ fun PhotorealisticCalculator(
                     modifier = Modifier.fillMaxSize()
                 )
 
-                // 4.5. STATIONARY LCD-ANGLE ROOM-WINDOW SUNLIGHT GLINT (0 recompositions, 0 per-frame allocs)
+                // 4.5. STATIONARY LCD-ANGLE ROOM-WINDOW SUNLIGHT GLINT (0 recompositions, 0 idle VSync wakeups!)
                 //      Drawn cleanly above both standard & scientific keycaps without intercepting touches.
-                WindowSunlightReflectionOverlay(modifier = Modifier.fillMaxSize())
+                WindowSunlightReflectionOverlay(
+                    isActive = isSurfaceVisible && !isDeskPanning,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
         }
@@ -451,19 +528,14 @@ fun PhotorealisticCalculator(
     }
 }
 
-private const val SUNLIGHT_CYCLE_SECONDS = 36.0f
-private const val SUNLIGHT_CYCLE_MS = 36_000
-
 private val SUNLIGHT_KEY_COL_L = floatArrayOf(0.0651f, 0.2978f, 0.5286f, 0.7594f)
 private val SUNLIGHT_KEY_COL_R = floatArrayOf(0.2406f, 0.4714f, 0.7041f, 0.9349f)
 private val SUNLIGHT_KEY_ROW_T = floatArrayOf(0.4434f, 0.5410f, 0.6387f, 0.7373f, 0.8350f)
 private val SUNLIGHT_KEY_ROW_B = floatArrayOf(0.5293f, 0.6279f, 0.7256f, 0.8232f, 0.9209f)
 
 // Smooth slow organic bell envelope (0 -> 1 -> 0) for stationary sunlight bloom & fade-out.
-private fun sunlightWindowEnvelope(tSec: Float, startSec: Float, endSec: Float): Float {
-    if (tSec <= startSec || tSec >= endSec) return 0f
-    val u = ((tSec - startSec) / (endSec - startSec)).coerceIn(0f, 1f)
-    // Slow gentle bloom-in (0..0.42), serene peak (0.42..0.58), slow gentle fade-out (0.58..1.0)
+private fun sunlightBellEnvelope(u: Float): Float {
+    if (u <= 0f || u >= 1f) return 0f
     return when {
         u < 0.42f -> {
             val k = u / 0.42f
@@ -489,20 +561,84 @@ private fun sunlightWindowEnvelope(tSec: Float, startSec: Float, endSec: Float):
  *   in place on the right side.
  * - **Natural subtle prominence & slow cadence:** 36s cycle with 5.4s, 5.0s, and 4.4s gentle glows
  *   (14.8s = 41% on) separated by 7.6s, 7.2s, and 6.4s completely dark intervals (21.2s = 59% off).
- *   Off-time is ALWAYS strictly longer than on-time, with early GPU exit during off intervals.
+ * - **Zero idle Choreographer wakeups:** Sleeps with `delay(...)` during dark intervals, peak
+ *   plateaus, offscreen states, and active desk panning so it consumes 0 GPU frames when idle.
  */
 @Composable
-private fun WindowSunlightReflectionOverlay(modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "window_sunlight")
-    val cycleSecondsState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = SUNLIGHT_CYCLE_SECONDS,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = SUNLIGHT_CYCLE_MS, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sunlight_cycle_seconds"
-    )
+private fun WindowSunlightReflectionOverlay(
+    isActive: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val glowProgress = remember { Animatable(0f) }
+    val cycleMeta = remember {
+        object {
+            var isRightSide: Boolean = false
+            var peakScale: Float = 1f
+            var stepIndex: Int = 0
+        }
+    }
+
+    LaunchedEffect(isActive) {
+        if (!isActive) return@LaunchedEffect
+
+        suspend fun runGlowWindow(durationMs: Int, isRight: Boolean, peakScale: Float) {
+            cycleMeta.isRightSide = isRight
+            cycleMeta.peakScale = peakScale
+            val bloomMs = (durationMs * 0.42f).roundToInt()
+            val peakMs = (durationMs * 0.16f).roundToInt().toLong()
+            val fadeMs = (durationMs - bloomMs - peakMs.toInt()).coerceAtLeast(1)
+            if (glowProgress.value < 0.42f) {
+                val remFrac = ((0.42f - glowProgress.value) / 0.42f).coerceIn(0f, 1f)
+                glowProgress.animateTo(
+                    targetValue = 0.42f,
+                    animationSpec = tween(durationMillis = (bloomMs * remFrac).roundToInt().coerceAtLeast(1), easing = LinearEasing)
+                )
+            }
+            if (glowProgress.value <= 0.58f) {
+                delay(peakMs)
+                glowProgress.snapTo(0.58f)
+            }
+            val remFadeFrac = ((1f - glowProgress.value) / 0.42f).coerceIn(0f, 1f)
+            glowProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = (fadeMs * remFadeFrac).roundToInt().coerceAtLeast(1), easing = LinearEasing)
+            )
+            glowProgress.snapTo(0f)
+        }
+
+        while (true) {
+            when (cycleMeta.stepIndex) {
+                0 -> {
+                    delay(800L)
+                    cycleMeta.stepIndex = 1
+                }
+                1 -> {
+                    runGlowWindow(durationMs = 5400, isRight = false, peakScale = 1.0f)
+                    cycleMeta.stepIndex = 2
+                }
+                2 -> {
+                    delay(7600L)
+                    cycleMeta.stepIndex = 3
+                }
+                3 -> {
+                    runGlowWindow(durationMs = 5000, isRight = false, peakScale = 0.88f)
+                    cycleMeta.stepIndex = 4
+                }
+                4 -> {
+                    delay(7200L)
+                    cycleMeta.stepIndex = 5
+                }
+                5 -> {
+                    runGlowWindow(durationMs = 4400, isRight = true, peakScale = 0.90f)
+                    cycleMeta.stepIndex = 6
+                }
+                else -> {
+                    delay(5600L)
+                    cycleMeta.stepIndex = 0
+                }
+            }
+        }
+    }
 
     Box(
         modifier = modifier.drawWithCache {
@@ -680,32 +816,13 @@ private fun WindowSunlightReflectionOverlay(modifier: Modifier = Modifier) {
             )
 
             onDrawBehind {
-                val tSec = cycleSecondsState.value
+                val u = glowProgress.value
+                if (u <= 0f || u >= 1f) return@onDrawBehind
 
-                // 36s calm intermittent schedule — stationary in place, off-time (21.2s = 59%) ALWAYS > on-time (14.8s = 41%):
-                // - Glow 1 (0.8s..6.2s   = 5.4s ON, then 7.6s OFF): Stationary left LCD-line rays
-                // - Glow 2 (13.8s..18.8s = 5.0s ON, then 7.2s OFF): Stationary left LCD-line rays (slightly softer)
-                // - Glow 3 (26.0s..30.4s = 4.4s ON, then 6.4s OFF): Rare wider stationary right-side bloom
-                val isRightSide: Boolean
-                val envelope: Float
-                when {
-                    tSec in 0.8f..6.2f -> {
-                        isRightSide = false
-                        envelope = sunlightWindowEnvelope(tSec, 0.8f, 6.2f)
-                    }
-                    tSec in 13.8f..18.8f -> {
-                        isRightSide = false
-                        envelope = sunlightWindowEnvelope(tSec, 13.8f, 18.8f) * 0.88f
-                    }
-                    tSec in 26.0f..30.4f -> {
-                        isRightSide = true
-                        envelope = sunlightWindowEnvelope(tSec, 26.0f, 30.4f) * 0.90f
-                    }
-                    else -> return@onDrawBehind
-                }
-
+                val envelope = sunlightBellEnvelope(u) * cycleMeta.peakScale
                 if (envelope <= 0.002f) return@onDrawBehind
 
+                val isRightSide = cycleMeta.isRightSide
                 val bodyBrush = if (isRightSide) rightBodyBrush else leftBodyBrush
                 val lcdBrush = if (isRightSide) rightLcdBrush else leftLcdBrush
                 val keyBrush = if (isRightSide) rightKeyBrush else leftKeyBrush
@@ -770,7 +887,8 @@ private fun SolarRetroLedPanel(
     angleMode: AngleMode,
     keypadMode: KeypadMode,
     isHypMode: Boolean,
-    hasAnsMemory: Boolean
+    hasAnsMemory: Boolean,
+    isBlinkActive: Boolean = true
 ) {
     val density = LocalDensity.current
     // Proportional hardware-engraved LED sizing immune to system Large Font scaling (1.5x-2.0x)
@@ -801,7 +919,7 @@ private fun SolarRetroLedPanel(
         contentAlignment = Alignment.Center
     ) {
         if (isError) {
-            SolarRetroLedErrorBlink(unitSpVal = unitSpVal)
+            SolarRetroLedErrorBlink(unitSpVal = unitSpVal, isBlinkActive = isBlinkActive)
         } else {
             // Whisper-faint unlit 14-segment filaments letting the real solar cell photo stay bright & realistic
             Text(
@@ -891,17 +1009,21 @@ private fun SolarLedSegmentText(
 }
 
 @Composable
-private fun SolarRetroLedErrorBlink(unitSpVal: Float) {
-    val transition = rememberInfiniteTransition(label = "solar_led_error_blink")
-    val phaseState = transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 480, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "solar_error_phase"
-    )
+private fun SolarRetroLedErrorBlink(
+    unitSpVal: Float,
+    isBlinkActive: Boolean = true
+) {
+    val blinkVisible = remember { mutableStateOf(true) }
+    LaunchedEffect(isBlinkActive) {
+        blinkVisible.value = true
+        if (!isBlinkActive) return@LaunchedEffect
+        while (true) {
+            delay(280L)
+            blinkVisible.value = false
+            delay(200L)
+            blinkVisible.value = true
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -929,7 +1051,7 @@ private fun SolarRetroLedErrorBlink(unitSpVal: Float) {
             letterSpacingSp = unitSpVal * 0.085f,
             color = SolarLedErrorRedColor,
             modifier = Modifier.graphicsLayer {
-                alpha = if (phaseState.value >= 0.42f) 1f else 0f
+                alpha = if (blinkVisible.value) 1f else 0f
             }
         )
     }
@@ -952,7 +1074,7 @@ private fun StaticChassisPhoto(
     )
     if (showEnglishSmartButton) {
         // Pixel-exact 2K photorealistic `≡ Smart` pill cap cropped from the 1428x2880 chassis at (+354,+59, 229x116)
-        val smartBtnEn = ImageBitmap.imageResource(id = R.drawable.img_casio_smart_btn_en)
+        val smartBtnEn = rememberDeskImageBitmap(resId = R.drawable.img_casio_smart_btn_en)
         Image(
             bitmap = smartBtnEn,
             contentDescription = null,

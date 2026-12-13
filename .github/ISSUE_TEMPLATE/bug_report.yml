@@ -1,0 +1,46 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in Smart Note Calculator
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the calculator and enter ...
+        2. Long-press ...
+        3. Swipe to ...
+    validations:
+      required: true
+
+  - type: input
+    id: app_version
+    attributes:
+      label: App version
+      placeholder: e.g. v2.0.9
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Android version & device
+      placeholder: e.g. Android 15, Pixel 8 / Galaxy S24
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or extra context
+      description: Optional screenshots, screen recordings, or language setting (EN/TR).
+    validations:
+      required: false

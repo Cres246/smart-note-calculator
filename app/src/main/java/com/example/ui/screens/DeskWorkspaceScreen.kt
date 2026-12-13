@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -42,26 +44,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -76,21 +77,33 @@ import com.example.R
 import com.example.domain.math.ExprToken
 import com.example.domain.math.KeypadMode
 import com.example.ui.components.CategoryPickerModal
+import com.example.ui.components.DeskTextureCache
 import com.example.ui.components.PhotorealisticCalculator
 import com.example.ui.components.TokenDetailPopover
+import com.example.ui.components.rememberDeskImageBitmap
 import com.example.ui.theme.CeramicBodyTop
 import com.example.ui.theme.FountainPenBlue
 import com.example.ui.theme.GraphiteInk
 import com.example.ui.theme.PlusJakartaFontFamily
+import com.example.ui.viewmodel.AutoCategorySummary
 import com.example.ui.viewmodel.CalculatorViewModel
+import com.example.ui.viewmodel.CategoryPickerTarget
 import com.example.ui.viewmodel.DeskZone
+import com.example.ui.viewmodel.HistoryCardUiModel
 import com.example.ui.viewmodel.HistoryDateFilter
+import com.example.ui.viewmodel.HistoryGroupSummary
 import com.example.ui.viewmodel.HistoryTab
+import com.example.ui.viewmodel.ImmutableListBox
+import com.example.ui.viewmodel.toCalculatorSurfaceState
+import com.example.ui.viewmodel.toHistoryWorkspaceState
+import com.example.ui.viewmodel.toMathNotebookState
+import com.example.ui.viewmodel.toWorkspaceNavigationState
 import com.example.util.AppLocale
-import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -126,9 +139,35 @@ private const val MIN_DESK_REBOUND_MS = 180
 private const val MAX_DESK_REBOUND_MS = 320
 
 /**
+ * Keeps an offscreen desk surface warm in composition and measured once, while omitting it from
+ * placement (0 draw calls, 0 touch hit-testing, 0 semantics collision) whenever [isVisibleProvider]
+ * is `false`. During visible swipes/glides, updates ONLY the GPU RenderNode `translationX/Y` with
+ * zero recomposition and zero re-layout.
+ */
+private fun Modifier.deskSurfacePlacement(
+    isVisibleProvider: () -> Boolean,
+    translationXProvider: () -> Float = { 0f },
+    translationYProvider: () -> Float = { 0f }
+): Modifier = this.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {
+        if (isVisibleProvider()) {
+            placeable.placeWithLayer(0, 0) {
+                translationX = translationXProvider()
+                translationY = translationYProvider()
+            }
+        }
+    }
+}
+
+/**
  * Spatial 2D Physical Studio Desk Workspace engineered for locked 120Hz fluidity:
  * - Zero per-frame recomposition during desk panning (`derivedStateOf` visibility gates +
- *   pure GPU RenderNode `graphicsLayer { translationX/Y }` instead of `Modifier.offset`).
+ *   pure GPU RenderNode `placeWithLayer { translationX/Y }` instead of `Modifier.offset`).
+ * - Staggered post-Frame-1 warm-up keeps Calculator, Math Notebook, and History Notebook pre-composed
+ *   and pre-decoded offscreen so Frame 0 of every swipe has zero cold-composition or bitmap-decode stutter.
+ * - Strict per-surface state slicing ensures digit typing, math inputs, history search, and status
+ *   banners NEVER recompose unrelated desk surfaces.
  * - Undispatched `panX/panY.snapTo(...)` inside `PointerEventPass.Initial` eliminates input lag.
  * - Single calm accelerated glide speed across all transitions (both swipe & button navigation)
  *   with direction-tuned swipe sensitivity thresholds.
@@ -139,7 +178,14 @@ private const val MAX_DESK_REBOUND_MS = 320
 fun DeskWorkspaceScreen(
     viewModel: CalculatorViewModel
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val navStateFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { it.toWorkspaceNavigationState() }
+            .distinctUntilChanged()
+    }
+    val navState by navStateFlow.collectAsStateWithLifecycle(
+        initialValue = viewModel.uiState.value.toWorkspaceNavigationState()
+    )
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -163,30 +209,7 @@ fun DeskWorkspaceScreen(
         viewModel.refreshLocalizedOutputs(isTurkishLocale)
     }
 
-    LaunchedEffect(state.statusBanner) {
-        if (state.statusBanner != null) {
-            delay(2600L)
-            viewModel.clearStatusBanner()
-        }
-    }
-
-    val detailToken = remember(state.tokens, state.detailTokenId) {
-        state.tokens.filterIsInstance<ExprToken.NumberToken>().find { it.id == state.detailTokenId }
-    }
-    var lastDetailToken by remember { mutableStateOf<ExprToken.NumberToken?>(null) }
-    if (detailToken != null) {
-        lastDetailToken = detailToken
-    }
-    val currentDetailTokenId by rememberUpdatedState(state.detailTokenId)
-    val currentEditingNoteTokenId by rememberUpdatedState(state.editingNoteTokenId)
-    val currentShowLabelArchive by rememberUpdatedState(state.showLabelArchive)
-    val currentShowDeletedHistory by rememberUpdatedState(state.showDeletedHistory)
-    val currentShowGroupEditor by rememberUpdatedState(state.showGroupEditorModal)
-    val currentAssigningEntryUuid by rememberUpdatedState(state.assigningEntryUuid)
-    val currentCategoryPickerTarget by rememberUpdatedState(state.categoryPickerTarget)
-    val currentHistoryTab by rememberUpdatedState(state.historyTab)
-    val currentSelectedAutoCategoryId by rememberUpdatedState(state.selectedAutoCategoryId)
-    val currentSelectedGroupUuid by rememberUpdatedState(state.selectedGroupUuid)
+    val currentNavState by rememberUpdatedState(navState)
     val displayBoundsHolder = remember {
         object {
             var rect: Rect = Rect.Zero
@@ -201,113 +224,35 @@ fun DeskWorkspaceScreen(
         { rect: Rect -> displayBoundsHolder.backspaceExtensionRect = rect }
     }
 
-    BackHandler(enabled = state.categoryPickerTarget != null) {
-        viewModel.closeCategoryPicker()
-    }
+    val hasBackAction = navState.hasCategoryPicker ||
+        navState.showGroupEditorModal ||
+        navState.hasAssigningEntry ||
+        navState.showDeletedHistory ||
+        navState.showLabelArchive ||
+        navState.hasDetailToken ||
+        navState.hasEditingNoteToken ||
+        (navState.activeZone == DeskZone.CALCULATOR && navState.keypadMode == KeypadMode.SCIENTIFIC) ||
+        navState.activeZone != DeskZone.CALCULATOR
 
-    BackHandler(enabled = state.categoryPickerTarget == null && state.showGroupEditorModal) {
-        viewModel.closeGroupEditorModal()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid != null
-    ) {
-        viewModel.closeAssignEntryModal()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            state.showDeletedHistory
-    ) {
-        viewModel.closeDeletedHistory()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            !state.showDeletedHistory &&
-            state.showLabelArchive
-    ) {
-        viewModel.closeLabelArchive()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            !state.showDeletedHistory &&
-            !state.showLabelArchive &&
-            (state.detailTokenId != null || state.editingNoteTokenId != null)
-    ) {
-        viewModel.dismissTokenPopovers()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            !state.showDeletedHistory &&
-            !state.showLabelArchive &&
-            state.detailTokenId == null &&
-            state.editingNoteTokenId == null &&
-            state.activeZone == DeskZone.HISTORY_NOTEBOOK &&
-            state.historyTab == HistoryTab.CATEGORIES &&
-            state.selectedAutoCategoryId != null
-    ) {
-        viewModel.closeAutoCategoryDetail()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            !state.showDeletedHistory &&
-            !state.showLabelArchive &&
-            state.detailTokenId == null &&
-            state.editingNoteTokenId == null &&
-            state.activeZone == DeskZone.HISTORY_NOTEBOOK &&
-            state.historyTab == HistoryTab.GROUPS &&
-            state.selectedGroupUuid != null
-    ) {
-        viewModel.closeHistoryGroupDetail()
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            !state.showDeletedHistory &&
-            !state.showLabelArchive &&
-            state.detailTokenId == null &&
-            state.editingNoteTokenId == null &&
-            state.activeZone == DeskZone.CALCULATOR &&
-            state.keypadMode == KeypadMode.SCIENTIFIC
-    ) {
-        viewModel.setKeypadMode(KeypadMode.STANDARD)
-    }
-
-    BackHandler(
-        enabled = state.categoryPickerTarget == null &&
-            !state.showGroupEditorModal &&
-            state.assigningEntryUuid == null &&
-            !state.showDeletedHistory &&
-            !state.showLabelArchive &&
-            state.detailTokenId == null &&
-            state.editingNoteTokenId == null &&
-            state.activeZone != DeskZone.CALCULATOR &&
-            !(state.activeZone == DeskZone.HISTORY_NOTEBOOK &&
-                state.historyTab == HistoryTab.CATEGORIES &&
-                state.selectedAutoCategoryId != null) &&
-            !(state.activeZone == DeskZone.HISTORY_NOTEBOOK &&
-                state.historyTab == HistoryTab.GROUPS &&
-                state.selectedGroupUuid != null)
-    ) {
-        viewModel.setDeskZone(DeskZone.CALCULATOR)
+    BackHandler(enabled = hasBackAction) {
+        val nav = currentNavState
+        when {
+            nav.hasCategoryPicker -> viewModel.closeCategoryPicker()
+            nav.showGroupEditorModal -> viewModel.closeGroupEditorModal()
+            nav.hasAssigningEntry -> viewModel.closeAssignEntryModal()
+            nav.showDeletedHistory -> viewModel.closeDeletedHistory()
+            nav.showLabelArchive -> viewModel.closeLabelArchive()
+            nav.hasDetailToken || nav.hasEditingNoteToken -> viewModel.dismissTokenPopovers()
+            nav.activeZone == DeskZone.HISTORY_NOTEBOOK &&
+                nav.historyTab == HistoryTab.CATEGORIES &&
+                nav.selectedAutoCategoryId != null -> viewModel.closeAutoCategoryDetail()
+            nav.activeZone == DeskZone.HISTORY_NOTEBOOK &&
+                nav.historyTab == HistoryTab.GROUPS &&
+                nav.selectedGroupUuid != null -> viewModel.closeHistoryGroupDetail()
+            nav.activeZone == DeskZone.CALCULATOR &&
+                nav.keypadMode == KeypadMode.SCIENTIFIC -> viewModel.setKeypadMode(KeypadMode.STANDARD)
+            nav.activeZone != DeskZone.CALCULATOR -> viewModel.setDeskZone(DeskZone.CALCULATOR)
+        }
     }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
@@ -378,6 +323,38 @@ fun DeskWorkspaceScreen(
     val onReturnToCalculatorFromHistory = remember(viewModel) {
         { viewModel.setDeskZone(DeskZone.CALCULATOR) }
     }
+    val onReturnToCalculatorFromMath = remember(viewModel, focusManager) {
+        {
+            focusManager.clearFocus(force = true)
+            viewModel.setDeskZone(DeskZone.CALCULATOR)
+        }
+    }
+    val onSendMathValueToCalc = remember(viewModel, focusManager, context) {
+        { canonical: String, label: String, detail: String ->
+            focusManager.clearFocus(force = true)
+            viewModel.insertCanonicalIntoCalculator(
+                rawCanonical = canonical,
+                label = label,
+                detail = detail,
+                bannerMessage = context.getString(R.string.status_transferred_to_calc)
+            )
+        }
+    }
+
+    // Staggered post-Frame-1 warm-up: keeps cold startup strictly on Calculator Frame 1,
+    // then pre-decodes secondary artwork off-thread and pre-warms Math & History offscreen
+    // across separate frames so the very first swipe glides with zero cold-composition stutter.
+    var warmMathNotebook by remember { mutableStateOf(false) }
+    var warmHistoryNotebook by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        withFrameNanos { }
+        DeskTextureCache.warmSecondaryAssets(context)
+        withFrameNanos { }
+        warmMathNotebook = true
+        withFrameNanos { }
+        warmHistoryNotebook = true
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
@@ -386,8 +363,8 @@ fun DeskWorkspaceScreen(
         val panX = remember { Animatable(0f) }
         val panY = remember { Animatable(0f) }
 
-        // Visibility gates wrapped in derivedStateOf so continuous 120Hz panX/panY changes
-        // NEVER trigger recomposition of the DeskWorkspaceScreen or its 3 surfaces!
+        // Visibility & panning gates wrapped in derivedStateOf so continuous 120Hz panX/panY changes
+        // NEVER trigger recomposition of DeskWorkspaceScreen or its 3 surfaces!
         val showCalculator by remember(widthPx, heightPx) {
             derivedStateOf { panX.value < widthPx * 0.995f && panY.value < heightPx * 0.995f }
         }
@@ -396,6 +373,12 @@ fun DeskWorkspaceScreen(
         }
         val showHistoryNotebook by remember {
             derivedStateOf { panY.value > 0.5f }
+        }
+        val isDeskPanning by remember(widthPx, heightPx) {
+            derivedStateOf {
+                (panX.value > 0.5f && panX.value < widthPx - 0.5f) ||
+                    (panY.value > 0.5f && panY.value < heightPx - 0.5f)
+            }
         }
 
         // Persistent LazyListStates preserve the user's manually scrolled History position across
@@ -423,8 +406,6 @@ fun DeskWorkspaceScreen(
                     groupDetailListState.firstVisibleItemScrollOffset == 0
             }
         }
-        val currentActiveZone by rememberUpdatedState(state.activeZone)
-        val currentKeypadMode by rememberUpdatedState(state.keypadMode)
 
         // History ALWAYS opens at the very bottom (newest entry, index 0 in reverseLayout = true).
         // The ONLY exception is when the user manually scrolled upward while inside History
@@ -436,7 +417,7 @@ fun DeskWorkspaceScreen(
         LaunchedEffect(historyListState) {
             snapshotFlow {
                 Triple(
-                    currentActiveZone == DeskZone.HISTORY_NOTEBOOK,
+                    currentNavState.activeZone == DeskZone.HISTORY_NOTEBOOK,
                     historyListState.isScrollInProgress,
                     isHistoryAtBottom
                 )
@@ -451,7 +432,7 @@ fun DeskWorkspaceScreen(
         LaunchedEffect(categoryDetailListState) {
             snapshotFlow {
                 Triple(
-                    currentActiveZone == DeskZone.HISTORY_NOTEBOOK,
+                    currentNavState.activeZone == DeskZone.HISTORY_NOTEBOOK,
                     categoryDetailListState.isScrollInProgress,
                     isCategoryDetailAtBottom
                 )
@@ -466,7 +447,7 @@ fun DeskWorkspaceScreen(
         LaunchedEffect(groupDetailListState) {
             snapshotFlow {
                 Triple(
-                    currentActiveZone == DeskZone.HISTORY_NOTEBOOK,
+                    currentNavState.activeZone == DeskZone.HISTORY_NOTEBOOK,
                     groupDetailListState.isScrollInProgress,
                     isGroupDetailAtBottom
                 )
@@ -478,17 +459,19 @@ fun DeskWorkspaceScreen(
                 }
             }
         }
-        LaunchedEffect(state.selectedAutoCategoryId) {
+        LaunchedEffect(navState.selectedAutoCategoryId) {
             userManuallyScrolledUpCategoryDetail = false
         }
-        LaunchedEffect(state.selectedGroupUuid) {
+        LaunchedEffect(navState.selectedGroupUuid) {
             userManuallyScrolledUpGroupDetail = false
         }
 
-        // Immediately snap to the newest bottom item whenever History becomes visible or a new
-        // calculation shifts LazyColumn's key anchor away from index 0 (unless manually scrolled up).
-        LaunchedEffect(showHistoryNotebook, state.activeZone, isHistoryAtBottom, userManuallyScrolledUpHistory) {
-            if (showHistoryNotebook &&
+        // Immediately snap to the newest bottom item whenever a new calculation shifts LazyColumn's
+        // key anchor away from index 0 (even offscreen while warm, unless manually scrolled up) so
+        // Frame 0 of swiping down to History is already anchored at the latest entry with zero jump!
+        val isHistoryMounted = warmHistoryNotebook || showHistoryNotebook
+        LaunchedEffect(isHistoryMounted, showHistoryNotebook, navState.activeZone, isHistoryAtBottom, userManuallyScrolledUpHistory) {
+            if (isHistoryMounted &&
                 !userManuallyScrolledUpHistory &&
                 !isHistoryAtBottom &&
                 !historyListState.isScrollInProgress
@@ -496,7 +479,7 @@ fun DeskWorkspaceScreen(
                 historyListState.scrollToItem(0, 0)
             }
         }
-        LaunchedEffect(showHistoryNotebook, state.activeZone, isCategoryDetailAtBottom, userManuallyScrolledUpCategoryDetail) {
+        LaunchedEffect(showHistoryNotebook, navState.activeZone, isCategoryDetailAtBottom, userManuallyScrolledUpCategoryDetail) {
             if (showHistoryNotebook &&
                 !userManuallyScrolledUpCategoryDetail &&
                 !isCategoryDetailAtBottom &&
@@ -505,7 +488,7 @@ fun DeskWorkspaceScreen(
                 categoryDetailListState.scrollToItem(0, 0)
             }
         }
-        LaunchedEffect(showHistoryNotebook, state.activeZone, isGroupDetailAtBottom, userManuallyScrolledUpGroupDetail) {
+        LaunchedEffect(showHistoryNotebook, navState.activeZone, isGroupDetailAtBottom, userManuallyScrolledUpGroupDetail) {
             if (showHistoryNotebook &&
                 !userManuallyScrolledUpGroupDetail &&
                 !isGroupDetailAtBottom &&
@@ -578,14 +561,13 @@ fun DeskWorkspaceScreen(
             }
         }
 
-        LaunchedEffect(state.activeZone) {
-            if (state.activeZone != DeskZone.MATH_NOTEBOOK) {
+        LaunchedEffect(navState.activeZone) {
+            if (navState.activeZone != DeskZone.MATH_NOTEBOOK) {
                 // Defer focus/IME teardown by one frame so frame 0 of the return glide starts with zero lag
                 withFrameNanos { }
                 focusManager.clearFocus(force = true)
             }
-            if (state.activeZone == DeskZone.HISTORY_NOTEBOOK) {
-                viewModel.checkLatestDocumentsBackup(notifyIfImported = true)
+            if (navState.activeZone == DeskZone.HISTORY_NOTEBOOK) {
                 if (!userManuallyScrolledUpHistory && (
                         currentHistoryListState.firstVisibleItemIndex != 0 ||
                             currentHistoryListState.firstVisibleItemScrollOffset != 0
@@ -607,11 +589,14 @@ fun DeskWorkspaceScreen(
                 ) {
                     currentGroupDetailListState.scrollToItem(0, 0)
                 }
+                // Wait for the desk glide to settle before scanning Documents/ so IO/GC never contends with 120Hz animation
+                delay(420L)
+                viewModel.checkLatestDocumentsBackup(notifyIfImported = true)
             }
         }
 
-        LaunchedEffect(state.activeZone, widthPx, heightPx) {
-            val targetZone = state.activeZone
+        LaunchedEffect(navState.activeZone, widthPx, heightPx) {
+            val targetZone = navState.activeZone
             val targetX = if (targetZone == DeskZone.MATH_NOTEBOOK) widthPx else 0f
             val targetY = if (targetZone == DeskZone.HISTORY_NOTEBOOK) heightPx else 0f
             // If the gesture release already launched the exact UNDISPATCHED glide to this zone, let it finish smoothly
@@ -646,19 +631,13 @@ fun DeskWorkspaceScreen(
                             requireUnconsumed = false,
                             pass = PointerEventPass.Initial
                         )
+                        val navAtDown = currentNavState
                         // While any modal, note editor, label archive, deleted history, group modal, or category picker is open, block desk swipes.
-                        if (currentDetailTokenId != null ||
-                            currentEditingNoteTokenId != null ||
-                            currentShowLabelArchive ||
-                            currentShowDeletedHistory ||
-                            currentShowGroupEditor ||
-                            currentAssigningEntryUuid != null ||
-                            currentCategoryPickerTarget != null
-                        ) {
+                        if (navAtDown.blocksDeskSwipe) {
                             return@awaitEachGesture
                         }
-                        val activeZoneAtDown = currentActiveZone
-                        val keypadModeAtDown = currentKeypadMode
+                        val activeZoneAtDown = navAtDown.activeZone
+                        val keypadModeAtDown = navAtDown.keypadMode
                         val downInRoot = down.position + displayBoundsHolder.deskRootOffset
                         val startedAboveOrInsideLcd = activeZoneAtDown == DeskZone.CALCULATOR &&
                             (displayBoundsHolder.rect.isEmpty || downInRoot.y < displayBoundsHolder.rect.bottom)
@@ -671,27 +650,30 @@ fun DeskWorkspaceScreen(
                         }
                         // Snapshot whether the active History list is ALREADY scrolled completely to its
                         // bottom edge at touch-down so returning to Calculator via swipe requires reaching bottom first.
-                        fun isActiveHistoryAtBottom(): Boolean = when {
-                            currentHistoryTab == HistoryTab.CATEGORIES && currentSelectedAutoCategoryId == null -> {
-                                !currentCategoriesListState.canScrollForward
-                            }
-                            currentHistoryTab == HistoryTab.CATEGORIES && currentSelectedAutoCategoryId != null -> {
-                                !currentCategoryDetailListState.canScrollBackward &&
-                                    currentCategoryDetailListState.firstVisibleItemIndex == 0 &&
-                                    currentCategoryDetailListState.firstVisibleItemScrollOffset == 0
-                            }
-                            currentHistoryTab == HistoryTab.GROUPS && currentSelectedGroupUuid == null -> {
-                                !currentGroupsListState.canScrollForward
-                            }
-                            currentHistoryTab == HistoryTab.GROUPS && currentSelectedGroupUuid != null -> {
-                                !currentGroupDetailListState.canScrollBackward &&
-                                    currentGroupDetailListState.firstVisibleItemIndex == 0 &&
-                                    currentGroupDetailListState.firstVisibleItemScrollOffset == 0
-                            }
-                            else -> {
-                                !currentHistoryListState.canScrollBackward &&
-                                    currentHistoryListState.firstVisibleItemIndex == 0 &&
-                                    currentHistoryListState.firstVisibleItemScrollOffset == 0
+                        fun isActiveHistoryAtBottom(): Boolean {
+                            val nav = currentNavState
+                            return when {
+                                nav.historyTab == HistoryTab.CATEGORIES && nav.selectedAutoCategoryId == null -> {
+                                    !currentCategoriesListState.canScrollForward
+                                }
+                                nav.historyTab == HistoryTab.CATEGORIES && nav.selectedAutoCategoryId != null -> {
+                                    !currentCategoryDetailListState.canScrollBackward &&
+                                        currentCategoryDetailListState.firstVisibleItemIndex == 0 &&
+                                        currentCategoryDetailListState.firstVisibleItemScrollOffset == 0
+                                }
+                                nav.historyTab == HistoryTab.GROUPS && nav.selectedGroupUuid == null -> {
+                                    !currentGroupsListState.canScrollForward
+                                }
+                                nav.historyTab == HistoryTab.GROUPS && nav.selectedGroupUuid != null -> {
+                                    !currentGroupDetailListState.canScrollBackward &&
+                                        currentGroupDetailListState.firstVisibleItemIndex == 0 &&
+                                        currentGroupDetailListState.firstVisibleItemScrollOffset == 0
+                                }
+                                else -> {
+                                    !currentHistoryListState.canScrollBackward &&
+                                        currentHistoryListState.firstVisibleItemIndex == 0 &&
+                                        currentHistoryListState.firstVisibleItemScrollOffset == 0
+                                }
                             }
                         }
                         val historyAtBottomOnDown = activeZoneAtDown == DeskZone.HISTORY_NOTEBOOK &&
@@ -878,7 +860,7 @@ fun DeskWorkspaceScreen(
                             // then sync ViewModel state without waiting for recomposition to begin motion.
                             val isRebound = nextZone == activeZoneAtDown
                             startDeskGlide(nextZone, isRebound)
-                            if (nextZone != currentActiveZone) {
+                            if (nextZone != currentNavState.activeZone) {
                                 viewModel.setDeskZone(nextZone)
                             }
                         }
@@ -886,291 +868,437 @@ fun DeskWorkspaceScreen(
                 }
         ) {
             // 1. CONTINUOUS PHOTOREALISTIC OAK WOOD DESK LOCKED 1:1 TO DESK PANNING
-            val deskBitmap = ImageBitmap.imageResource(id = R.drawable.img_desk_light_oak)
-            val deskCd = stringResource(id = R.string.cd_desk_surface)
-            val deskBrush = remember(deskBitmap, widthPx, heightPx) {
-                val shader = ImageShader(
-                    image = deskBitmap,
-                    tileModeX = TileMode.Mirror,
-                    tileModeY = TileMode.Mirror
+            OakDeskBackgroundCanvas(
+                panX = panX,
+                panY = panY,
+                widthPx = widthPx,
+                heightPx = heightPx
+            )
+
+            // 2. CENTER OF DESK: PHOTOREALISTIC 3D ALABASTER CALCULATOR (Kept warm, pure GPU translation!)
+            CalculatorSurfaceHost(
+                viewModel = viewModel,
+                onDisplayBoundsChanged = onDisplayBoundsChanged,
+                onBackspaceExtensionBoundsChanged = onBackspaceExtensionBoundsChanged,
+                isDeskPanning = isDeskPanning,
+                isSurfaceVisible = showCalculator,
+                modifier = Modifier.deskSurfacePlacement(
+                    isVisibleProvider = { showCalculator },
+                    translationXProvider = { panX.value },
+                    translationYProvider = { panY.value }
                 )
-                val scale = max(
-                    widthPx / deskBitmap.width.toFloat(),
-                    heightPx / deskBitmap.height.toFloat()
-                )
-                val dx = (widthPx - deskBitmap.width * scale) * 0.5f
-                val dy = (heightPx - deskBitmap.height * scale) * 0.5f
-                val matrix = Matrix().apply {
-                    setScale(scale, scale)
-                    postTranslate(dx, dy)
-                }
-                shader.setLocalMatrix(matrix)
-                ShaderBrush(shader)
-            }
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .semantics { contentDescription = deskCd }
-            ) {
-                val tx = panX.value
-                val ty = panY.value
-                withTransform({ translate(left = tx, top = ty) }) {
-                    drawRect(
-                        brush = deskBrush,
-                        topLeft = Offset(-tx, -ty),
-                        size = size
+            )
+
+            // 3. LEFT SIDE OF DESK: PHOTOREALISTIC SQUARE-GRID MATH NOTEBOOK (Pre-warmed, pure GPU translation!)
+            if (warmMathNotebook || showMathNotebook) {
+                MathNotebookHost(
+                    viewModel = viewModel,
+                    onReturnToCalculator = onReturnToCalculatorFromMath,
+                    onSendValueToCalc = onSendMathValueToCalc,
+                    isDeskPanning = isDeskPanning,
+                    isSurfaceVisible = showMathNotebook,
+                    modifier = Modifier.deskSurfacePlacement(
+                        isVisibleProvider = { showMathNotebook },
+                        translationXProvider = { panX.value - widthPx }
                     )
-                }
-            }
-
-            // 2. CENTER OF DESK: PHOTOREALISTIC 3D ALABASTER CALCULATOR (Pure GPU translation!)
-            if (showCalculator) {
-                PhotorealisticCalculator(
-                    state = state,
-                    onToggleLayout = viewModel::toggleLayoutMode,
-                    onUndoClear = viewModel::onUndoClear,
-                    onToggleFinger = viewModel::toggleFingerAnimation,
-                    onOpenLabelArchive = viewModel::openLabelArchive,
-                    onBackspace = viewModel::onBackspace,
-                    onRemoveLastToken = viewModel::onRemoveLastToken,
-                    onDigit = viewModel::onDigit,
-                    onDecimal = viewModel::onDecimalPoint,
-                    onOperator = viewModel::onOperator,
-                    onParenthesis = viewModel::onParenthesis,
-                    onToggleSign = viewModel::onToggleSign,
-                    onClear = viewModel::onClearAll,
-                    onEquals = viewModel::onEquals,
-                    onToggleSecond = viewModel::toggleSecondMode,
-                    onToggleAngleMode = viewModel::toggleAngleMode,
-                    onToggleHyp = viewModel::toggleHypMode,
-                    onScientificFunction = viewModel::onScientificFunction,
-                    onConstant = viewModel::onConstant,
-                    onAns = viewModel::onAns,
-                    onRand = viewModel::onRand,
-                    onMoveCursor = viewModel::onMoveCursor,
-                    onTokenSingleTap = viewModel::onTokenSingleTap,
-                    onTokenLongPress = viewModel::onTokenLongPress,
-                    onDismissPopovers = viewModel::dismissTokenPopovers,
-                    onLiveTokenAnnotation = viewModel::updateTokenAnnotationLive,
-                    onSaveTokenAnnotation = viewModel::updateTokenAnnotation,
-                    onOpenCategoryPicker = viewModel::openCategoryPicker,
-                    onDisplayBoundsChanged = onDisplayBoundsChanged,
-                    onBackspaceExtensionBoundsChanged = onBackspaceExtensionBoundsChanged,
-                    modifier = Modifier.graphicsLayer {
-                        translationX = panX.value
-                        translationY = panY.value
-                    }
                 )
             }
 
-            // 3. LEFT SIDE OF DESK: PHOTOREALISTIC SQUARE-GRID MATH NOTEBOOK (Pure GPU translation!)
-            if (showMathNotebook) {
-                MathNotebookSurface(
-                    state = state,
-                    onReturnToCalculator = {
-                        focusManager.clearFocus(force = true)
-                        viewModel.setDeskZone(DeskZone.CALCULATOR)
-                    },
-                    onSelectProportionMode = viewModel::setProportionMode,
-                    onUpdateProportion = viewModel::updateProportionInputs,
-                    onSendValueToCalc = { canonical, label, detail ->
-                        focusManager.clearFocus(force = true)
-                        viewModel.insertCanonicalIntoCalculator(
-                            rawCanonical = canonical,
-                            label = label,
-                            detail = detail,
-                            bannerMessage = context.getString(R.string.status_transferred_to_calc)
-                        )
-                    },
-                    onUpdateDownload = viewModel::updateDownloadInputs,
-                    onSelectUnitPriceCategory = viewModel::setUnitPriceCategory,
-                    onUpdateUnitPrice = viewModel::updateUnitPriceInputs,
-                    modifier = Modifier.graphicsLayer {
-                        translationX = panX.value - widthPx
-                    }
-                )
-            }
-
-            // 4. UPPER SIDE OF DESK: PHOTOREALISTIC LINED LEDGER HISTORY NOTEBOOK (Pure GPU translation!)
-            if (showHistoryNotebook) {
+            // 4. UPPER SIDE OF DESK: PHOTOREALISTIC LINED LEDGER HISTORY NOTEBOOK (Pre-warmed, pure GPU translation!)
+            if (warmHistoryNotebook || showHistoryNotebook) {
                 HistoryNotebookHost(
                     viewModel = viewModel,
-                    searchQuery = state.historySearchQuery,
-                    dateFilter = state.historyDateFilter,
-                    activeTab = state.historyTab,
-                    selectedAutoCategoryId = state.selectedAutoCategoryId,
-                    selectedGroupUuid = state.selectedGroupUuid,
-                    documentSyncLocation = state.documentSyncLocation,
                     onExportBackup = onTriggerExportBackup,
                     onImportBackup = onTriggerImportBackup,
                     onReturnToCalculator = onReturnToCalculatorFromHistory,
-                    isHistoryActive = state.activeZone == DeskZone.HISTORY_NOTEBOOK,
+                    isDeskPanning = isDeskPanning,
+                    isSurfaceVisible = showHistoryNotebook,
                     listState = historyListState,
                     categoriesListState = categoriesListState,
                     categoryDetailListState = categoryDetailListState,
                     groupsListState = groupsListState,
                     groupDetailListState = groupDetailListState,
-                    modifier = Modifier.graphicsLayer {
-                        translationY = panY.value - heightPx
-                    }
-                )
-            }
-
-            // 5. FULL-SCREEN MODAL NOTE DETAIL OVERLAY
-            AnimatedVisibility(
-                visible = detailToken != null,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(110)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x2E14161A))
-                        .then(
-                            if (detailToken != null) {
-                                Modifier.pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        down.consume()
-                                        val up = waitForUpOrCancellation()
-                                        up?.consume()
-                                        viewModel.dismissTokenPopovers()
-                                    }
-                                }
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .statusBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 72.dp),
-                    contentAlignment = Alignment.TopCenter
-                ) {
-                    (detailToken ?: lastDetailToken)?.let { token ->
-                        TokenDetailPopover(
-                            token = token,
-                            modifier = Modifier.widthIn(max = 460.dp)
-                        )
-                    }
-                }
-            }
-
-            // 6. DEDICATED PERMANENT LABEL ARCHIVE MODAL ("İsim Arşivi")
-            AnimatedVisibility(
-                visible = state.showLabelArchive,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                LabelArchiveHost(viewModel = viewModel)
-            }
-
-            // 6b. DEDICATED DELETED NOTES RECOVERY MODAL ("Silinen Notlar")
-            AnimatedVisibility(
-                visible = state.showDeletedHistory,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                DeletedHistoryHost(
-                    viewModel = viewModel,
-                    searchQuery = state.deletedSearchQuery,
-                    dateFilter = state.deletedDateFilter
-                )
-            }
-
-            // 6c. DEDICATED GROUP CREATE / EDIT MODAL ("Yeni Grup" / "Grubu Düzenle")
-            AnimatedVisibility(
-                visible = state.showGroupEditorModal,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                HistoryGroupEditorHost(
-                    viewModel = viewModel,
-                    editingGroupUuid = state.editingGroupUuid,
-                    preselectedHistoryUuid = state.preselectedGroupEntryUuid
-                )
-            }
-
-            // 6d. QUICK ASSIGN NOTE TO GROUPS MODAL
-            AnimatedVisibility(
-                visible = state.assigningEntryUuid != null,
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(120)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                state.assigningEntryUuid?.let { entryUuid ->
-                    AssignNoteToGroupHost(
-                        viewModel = viewModel,
-                        historyUuid = entryUuid
+                    modifier = Modifier.deskSurfacePlacement(
+                        isVisibleProvider = { showHistoryNotebook },
+                        translationYProvider = { panY.value - heightPx }
                     )
-                }
+                )
             }
 
-            // 6e. 19-CATEGORY PICKER & PERSONAL LEARNING MODAL (Always topmost modal!)
-            AnimatedVisibility(
-                visible = state.categoryPickerTarget != null,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(110)),
-                modifier = Modifier.fillMaxSize()
-            ) {
-                state.categoryPickerTarget?.let { target ->
-                    CategoryPickerHost(
-                        viewModel = viewModel,
-                        noteLabel = target.noteLabel,
-                        currentCategoryId = target.currentCategoryId
-                    )
-                }
-            }
+            // 5. FULL-SCREEN MODAL NOTE DETAIL OVERLAY (Isolated collector)
+            TokenDetailOverlayHost(viewModel = viewModel)
 
-            // 7. FLOATING FEEDBACK BANNER
-            AnimatedVisibility(
-                visible = state.statusBanner != null,
-                enter = fadeIn(tween(140)),
-                exit = fadeOut(tween(140)),
+            // 6. DEDICATED MODALS (Label Archive, Deleted Notes, Groups, Category Picker — isolated collector)
+            WorkspaceModalsHost(viewModel = viewModel)
+
+            // 7. FLOATING FEEDBACK BANNER (Isolated collector so 2.6s auto-hide never recomposes desk surfaces)
+            StatusBannerHost(
+                viewModel = viewModel,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
                     .padding(top = 12.dp, start = 20.dp, end = 20.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = CeramicBodyTop,
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.border(
-                        width = 1.dp,
-                        color = FountainPenBlue.copy(alpha = 0.45f),
-                        shape = RoundedCornerShape(50)
-                    )
-                ) {
-                    Text(
-                        text = state.statusBanner.orEmpty(),
-                        fontFamily = PlusJakartaFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = GraphiteInk,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
-                    )
-                }
-            }
+            )
         }
     }
 }
 
 @Composable
+private fun OakDeskBackgroundCanvas(
+    panX: Animatable<Float, AnimationVector1D>,
+    panY: Animatable<Float, AnimationVector1D>,
+    widthPx: Float,
+    heightPx: Float
+) {
+    val deskBitmap = rememberDeskImageBitmap(resId = R.drawable.img_desk_light_oak)
+    val deskCd = stringResource(id = R.string.cd_desk_surface)
+    val deskBrush = remember(deskBitmap, widthPx, heightPx) {
+        val shader = ImageShader(
+            image = deskBitmap,
+            tileModeX = TileMode.Mirror,
+            tileModeY = TileMode.Mirror
+        )
+        val scale = max(
+            widthPx / deskBitmap.width.toFloat(),
+            heightPx / deskBitmap.height.toFloat()
+        )
+        val dx = (widthPx - deskBitmap.width * scale) * 0.5f
+        val dy = (heightPx - deskBitmap.height * scale) * 0.5f
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(dx, dy)
+        }
+        shader.setLocalMatrix(matrix)
+        ShaderBrush(shader)
+    }
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .semantics { contentDescription = deskCd }
+    ) {
+        val tx = panX.value
+        val ty = panY.value
+        withTransform({ translate(left = tx, top = ty) }) {
+            drawRect(
+                brush = deskBrush,
+                topLeft = Offset(-tx, -ty),
+                size = size
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalculatorSurfaceHost(
+    viewModel: CalculatorViewModel,
+    onDisplayBoundsChanged: (Rect) -> Unit,
+    onBackspaceExtensionBoundsChanged: (Rect) -> Unit,
+    isDeskPanning: Boolean,
+    isSurfaceVisible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val calcStateFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { it.toCalculatorSurfaceState() }
+            .distinctUntilChanged()
+    }
+    val calcState by calcStateFlow.collectAsStateWithLifecycle(
+        initialValue = viewModel.uiState.value.toCalculatorSurfaceState()
+    )
+    PhotorealisticCalculator(
+        state = calcState,
+        onToggleLayout = viewModel::toggleLayoutMode,
+        onUndoClear = viewModel::onUndoClear,
+        onToggleFinger = viewModel::toggleFingerAnimation,
+        onOpenLabelArchive = viewModel::openLabelArchive,
+        onBackspace = viewModel::onBackspace,
+        onRemoveLastToken = viewModel::onRemoveLastToken,
+        onDigit = viewModel::onDigit,
+        onDecimal = viewModel::onDecimalPoint,
+        onOperator = viewModel::onOperator,
+        onParenthesis = viewModel::onParenthesis,
+        onToggleSign = viewModel::onToggleSign,
+        onClear = viewModel::onClearAll,
+        onEquals = viewModel::onEquals,
+        onToggleSecond = viewModel::toggleSecondMode,
+        onToggleAngleMode = viewModel::toggleAngleMode,
+        onToggleHyp = viewModel::toggleHypMode,
+        onScientificFunction = viewModel::onScientificFunction,
+        onConstant = viewModel::onConstant,
+        onAns = viewModel::onAns,
+        onRand = viewModel::onRand,
+        onMoveCursor = viewModel::onMoveCursor,
+        onTokenSingleTap = viewModel::onTokenSingleTap,
+        onTokenLongPress = viewModel::onTokenLongPress,
+        onDismissPopovers = viewModel::dismissTokenPopovers,
+        onLiveTokenAnnotation = viewModel::updateTokenAnnotationLive,
+        onSaveTokenAnnotation = viewModel::updateTokenAnnotation,
+        onOpenCategoryPicker = viewModel::openCategoryPicker,
+        onDisplayBoundsChanged = onDisplayBoundsChanged,
+        onBackspaceExtensionBoundsChanged = onBackspaceExtensionBoundsChanged,
+        isDeskPanning = isDeskPanning,
+        isSurfaceVisible = isSurfaceVisible,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun MathNotebookHost(
+    viewModel: CalculatorViewModel,
+    onReturnToCalculator: () -> Unit,
+    onSendValueToCalc: (canonical: String, label: String, detail: String) -> Unit,
+    isDeskPanning: Boolean,
+    isSurfaceVisible: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val mathStateFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { it.toMathNotebookState() }
+            .distinctUntilChanged()
+    }
+    val mathState by mathStateFlow.collectAsStateWithLifecycle(
+        initialValue = viewModel.uiState.value.toMathNotebookState()
+    )
+    MathNotebookSurface(
+        state = mathState,
+        onReturnToCalculator = onReturnToCalculator,
+        onSelectProportionMode = viewModel::setProportionMode,
+        onUpdateProportion = viewModel::updateProportionInputs,
+        onSendValueToCalc = onSendValueToCalc,
+        onUpdateDownload = viewModel::updateDownloadInputs,
+        onSelectUnitPriceCategory = viewModel::setUnitPriceCategory,
+        onUpdateUnitPrice = viewModel::updateUnitPriceInputs,
+        isDeskPanning = isDeskPanning,
+        isSurfaceVisible = isSurfaceVisible,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun TokenDetailOverlayHost(viewModel: CalculatorViewModel) {
+    val detailTokenFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { st ->
+                val id = st.detailTokenId ?: return@map null
+                st.tokens.filterIsInstance<ExprToken.NumberToken>().find { it.id == id }
+            }
+            .distinctUntilChanged()
+    }
+    val detailToken by detailTokenFlow.collectAsStateWithLifecycle(initialValue = null)
+    val lastDetailHolder = remember {
+        object {
+            var token: ExprToken.NumberToken? = null
+        }
+    }
+    if (detailToken != null) {
+        lastDetailHolder.token = detailToken
+    }
+
+    AnimatedVisibility(
+        visible = detailToken != null,
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(110)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x2E14161A))
+                .then(
+                    if (detailToken != null) {
+                        Modifier.pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                val up = waitForUpOrCancellation()
+                                up?.consume()
+                                viewModel.dismissTokenPopovers()
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 72.dp),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            (detailToken ?: lastDetailHolder.token)?.let { token ->
+                TokenDetailPopover(
+                    token = token,
+                    modifier = Modifier.widthIn(max = 460.dp)
+                )
+            }
+        }
+    }
+}
+
+@Immutable
+private data class WorkspaceModalsUiState(
+    val showLabelArchive: Boolean = false,
+    val showDeletedHistory: Boolean = false,
+    val deletedSearchQuery: String = "",
+    val deletedDateFilter: HistoryDateFilter = HistoryDateFilter(),
+    val showGroupEditorModal: Boolean = false,
+    val editingGroupUuid: String? = null,
+    val preselectedGroupEntryUuid: String? = null,
+    val assigningEntryUuid: String? = null,
+    val categoryPickerTarget: CategoryPickerTarget? = null
+)
+
+@Composable
+private fun WorkspaceModalsHost(viewModel: CalculatorViewModel) {
+    val modalsFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { st ->
+                WorkspaceModalsUiState(
+                    showLabelArchive = st.showLabelArchive,
+                    showDeletedHistory = st.showDeletedHistory,
+                    deletedSearchQuery = st.deletedSearchQuery,
+                    deletedDateFilter = st.deletedDateFilter,
+                    showGroupEditorModal = st.showGroupEditorModal,
+                    editingGroupUuid = st.editingGroupUuid,
+                    preselectedGroupEntryUuid = st.preselectedGroupEntryUuid,
+                    assigningEntryUuid = st.assigningEntryUuid,
+                    categoryPickerTarget = st.categoryPickerTarget
+                )
+            }
+            .distinctUntilChanged()
+    }
+    val modals by modalsFlow.collectAsStateWithLifecycle(initialValue = WorkspaceModalsUiState())
+
+    // 6. DEDICATED PERMANENT LABEL ARCHIVE MODAL ("İsim Arşivi")
+    AnimatedVisibility(
+        visible = modals.showLabelArchive,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(120)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LabelArchiveHost(viewModel = viewModel)
+    }
+
+    // 6b. DEDICATED DELETED NOTES RECOVERY MODAL ("Silinen Notlar")
+    AnimatedVisibility(
+        visible = modals.showDeletedHistory,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(120)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        DeletedHistoryHost(
+            viewModel = viewModel,
+            searchQuery = modals.deletedSearchQuery,
+            dateFilter = modals.deletedDateFilter
+        )
+    }
+
+    // 6c. DEDICATED GROUP CREATE / EDIT MODAL ("Yeni Grup" / "Grubu Düzenle")
+    AnimatedVisibility(
+        visible = modals.showGroupEditorModal,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(120)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        HistoryGroupEditorHost(
+            viewModel = viewModel,
+            editingGroupUuid = modals.editingGroupUuid,
+            preselectedHistoryUuid = modals.preselectedGroupEntryUuid
+        )
+    }
+
+    // 6d. QUICK ASSIGN NOTE TO GROUPS MODAL
+    AnimatedVisibility(
+        visible = modals.assigningEntryUuid != null,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(120)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        modals.assigningEntryUuid?.let { entryUuid ->
+            AssignNoteToGroupHost(
+                viewModel = viewModel,
+                historyUuid = entryUuid
+            )
+        }
+    }
+
+    // 6e. 19-CATEGORY PICKER & PERSONAL LEARNING MODAL (Always topmost modal!)
+    AnimatedVisibility(
+        visible = modals.categoryPickerTarget != null,
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(110)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        modals.categoryPickerTarget?.let { target ->
+            CategoryPickerHost(
+                viewModel = viewModel,
+                noteLabel = target.noteLabel,
+                currentCategoryId = target.currentCategoryId
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusBannerHost(
+    viewModel: CalculatorViewModel,
+    modifier: Modifier = Modifier
+) {
+    val bannerFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { it.statusBanner }
+            .distinctUntilChanged()
+    }
+    val statusBanner by bannerFlow.collectAsStateWithLifecycle(initialValue = null)
+
+    LaunchedEffect(statusBanner) {
+        if (statusBanner != null) {
+            delay(2600L)
+            viewModel.clearStatusBanner()
+        }
+    }
+
+    AnimatedVisibility(
+        visible = statusBanner != null,
+        enter = fadeIn(tween(140)),
+        exit = fadeOut(tween(140)),
+        modifier = modifier
+    ) {
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = CeramicBodyTop,
+            shadowElevation = 8.dp,
+            modifier = Modifier.border(
+                width = 1.dp,
+                color = FountainPenBlue.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(50)
+            )
+        ) {
+            Text(
+                text = statusBanner.orEmpty(),
+                fontFamily = PlusJakartaFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = GraphiteInk,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+            )
+        }
+    }
+}
+
+private class LazyHistorySnapshotHolder {
+    var autoCategories: ImmutableListBox<AutoCategorySummary> = ImmutableListBox()
+    var selectedAutoCategoryCards: ImmutableListBox<HistoryCardUiModel> = ImmutableListBox()
+    var groups: ImmutableListBox<HistoryGroupSummary> = ImmutableListBox()
+    var selectedGroupCards: ImmutableListBox<HistoryCardUiModel> = ImmutableListBox()
+}
+
+@Composable
 private fun HistoryNotebookHost(
     viewModel: CalculatorViewModel,
-    searchQuery: String,
-    dateFilter: HistoryDateFilter,
-    activeTab: HistoryTab,
-    selectedAutoCategoryId: String?,
-    selectedGroupUuid: String?,
-    documentSyncLocation: String,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     onReturnToCalculator: () -> Unit,
-    isHistoryActive: Boolean,
+    isDeskPanning: Boolean,
+    isSurfaceVisible: Boolean,
     listState: LazyListState,
     categoriesListState: LazyListState,
     categoryDetailListState: LazyListState,
@@ -1178,46 +1306,83 @@ private fun HistoryNotebookHost(
     groupDetailListState: LazyListState,
     modifier: Modifier = Modifier
 ) {
+    val historyHeaderFlow = remember(viewModel) {
+        viewModel.uiState
+            .map { it.toHistoryWorkspaceState() }
+            .distinctUntilChanged()
+    }
+    val historyHeader by historyHeaderFlow.collectAsStateWithLifecycle(
+        initialValue = viewModel.uiState.value.toHistoryWorkspaceState()
+    )
+    val searchQuery = historyHeader.searchQuery
+    val dateFilter = historyHeader.dateFilter
+    val activeTab = historyHeader.activeTab
+    val selectedAutoCategoryId = historyHeader.selectedAutoCategoryId
+    val selectedGroupUuid = historyHeader.selectedGroupUuid
+    val documentSyncLocation = historyHeader.documentSyncLocation
+    val isHistoryActive = historyHeader.isHistoryActive
+
+    // Primary SQL-windowed pipeline (`LIMIT 120` + 4,096 LRU cache) stays warm so Frame 0 of swiping
+    // down to History renders instantly with the newest calculation already in place.
     val historyCardModels by viewModel.historyCardModels.collectAsStateWithLifecycle()
     val hasMoreHistoryEntries by viewModel.hasMoreHistoryEntries.collectAsStateWithLifecycle()
     val deletedCount by viewModel.deletedHistoryCount.collectAsStateWithLifecycle()
     val groupsCount by viewModel.activeGroupsCount.collectAsStateWithLifecycle()
-    val autoCategoriesBox: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.AutoCategorySummary> =
-        if (activeTab == HistoryTab.CATEGORIES) {
-            viewModel.autoCategorySummariesBox.collectAsStateWithLifecycle().value
+
+    // Heavy full-table tab aggregations (Categories & Groups) remain strictly lazy: they ONLY subscribe
+    // while History is visible on that tab, preserving last snapshots offscreen so high-volume 10,000+
+    // record databases never re-aggregate while calculating on the main Calculator.
+    val lazySnapshots = remember { LazyHistorySnapshotHolder() }
+    val autoCategoriesBox: ImmutableListBox<AutoCategorySummary> =
+        if (isSurfaceVisible && activeTab == HistoryTab.CATEGORIES) {
+            viewModel.autoCategorySummariesBox.collectAsStateWithLifecycle().value.also {
+                lazySnapshots.autoCategories = it
+            }
         } else {
-            com.example.ui.viewmodel.ImmutableListBox()
+            lazySnapshots.autoCategories
         }
-    val selectedAutoCategoryCardModels: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryCardUiModel> =
-        if (activeTab == HistoryTab.CATEGORIES && selectedAutoCategoryId != null) {
-            viewModel.selectedAutoCategoryCardModels.collectAsStateWithLifecycle().value
+
+    val selectedAutoCategoryCardModels: ImmutableListBox<HistoryCardUiModel> =
+        if (isSurfaceVisible && activeTab == HistoryTab.CATEGORIES && selectedAutoCategoryId != null) {
+            viewModel.selectedAutoCategoryCardModels.collectAsStateWithLifecycle().value.also {
+                lazySnapshots.selectedAutoCategoryCards = it
+            }
         } else {
-            com.example.ui.viewmodel.ImmutableListBox()
+            lazySnapshots.selectedAutoCategoryCards
         }
+
     val hasMoreCategoryEntries: Boolean =
-        if (activeTab == HistoryTab.CATEGORIES && selectedAutoCategoryId != null) {
+        if (isSurfaceVisible && activeTab == HistoryTab.CATEGORIES && selectedAutoCategoryId != null) {
             viewModel.hasMoreCategoryEntries.collectAsStateWithLifecycle().value
         } else {
             false
         }
-    val groupsBox: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryGroupSummary> =
-        if (activeTab == HistoryTab.GROUPS) {
-            viewModel.historyGroupSummariesBox.collectAsStateWithLifecycle().value
+
+    val groupsBox: ImmutableListBox<HistoryGroupSummary> =
+        if (isSurfaceVisible && activeTab == HistoryTab.GROUPS) {
+            viewModel.historyGroupSummariesBox.collectAsStateWithLifecycle().value.also {
+                lazySnapshots.groups = it
+            }
         } else {
-            com.example.ui.viewmodel.ImmutableListBox()
+            lazySnapshots.groups
         }
-    val selectedGroupCardModels: com.example.ui.viewmodel.ImmutableListBox<com.example.ui.viewmodel.HistoryCardUiModel> =
-        if (activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
-            viewModel.selectedGroupCardModels.collectAsStateWithLifecycle().value
+
+    val selectedGroupCardModels: ImmutableListBox<HistoryCardUiModel> =
+        if (isSurfaceVisible && activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
+            viewModel.selectedGroupCardModels.collectAsStateWithLifecycle().value.also {
+                lazySnapshots.selectedGroupCards = it
+            }
         } else {
-            com.example.ui.viewmodel.ImmutableListBox()
+            lazySnapshots.selectedGroupCards
         }
+
     val hasMoreGroupEntries: Boolean =
-        if (activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
+        if (isSurfaceVisible && activeTab == HistoryTab.GROUPS && selectedGroupUuid != null) {
             viewModel.hasMoreGroupEntries.collectAsStateWithLifecycle().value
         } else {
             false
         }
+
     val availableYears by viewModel.availableHistoryYears.collectAsStateWithLifecycle()
     val selectedAutoCategory = remember(autoCategoriesBox, selectedAutoCategoryId) {
         if (selectedAutoCategoryId == null) {
@@ -1272,6 +1437,8 @@ private fun HistoryNotebookHost(
         onImportBackup = onImportBackup,
         onReturnToCalculator = onReturnToCalculator,
         isHistoryActive = isHistoryActive,
+        isDeskPanning = isDeskPanning,
+        isSurfaceVisible = isSurfaceVisible,
         hasMoreEntries = hasMoreHistoryEntries,
         onLoadMoreEntries = viewModel::loadMoreHistory,
         hasMoreCategoryEntries = hasMoreCategoryEntries,
