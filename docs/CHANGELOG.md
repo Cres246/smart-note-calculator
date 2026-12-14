@@ -1,5 +1,8 @@
 # Changelog
 
+## v2.1.3
+- **Updated App Launcher Icon:** Replaced the launcher icon with the new spiral-notebook artwork on a crisp `#FFFFFF` background, generating single-pass Lanczos-downsampled density-exact adaptive foregrounds (`mipmap-mdpi` through `mipmap-xxxhdpi`, `108px`–`432px`) and matching square & circular legacy icons framed cleanly for both square/squircle and round launcher masks.
+
 ## v2.1.2
 - **Asset & Repository Hygiene:** Losslessly stripped embedded image metadata from documentation screenshots (bit-for-bit identical pixel output) and refreshed release packaging metadata with zero runtime or performance changes.
 
