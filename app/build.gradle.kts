@@ -12,8 +12,8 @@ android {
     applicationId = "com.notecalculator"
     minSdk = 24
     targetSdk = 36
-    versionCode = 24
-    versionName = "2.1.6"
+    versionCode = 25
+    versionName = "2.1.7"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
