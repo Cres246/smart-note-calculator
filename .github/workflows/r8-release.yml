@@ -91,7 +91,7 @@ jobs:
           echo "VER_TAG=${VER_TAG}" >> "$GITHUB_ENV"
 
           mkdir -p release-artifacts
-          cp "$APK_SRC" "release-artifacts/SmartNoteCalculator-${VER_TAG}-release.apk"
+          cp "$APK_SRC" "release-artifacts/SmartNoteCalculator.apk"
 
           ls -lh release-artifacts/
 
@@ -102,15 +102,16 @@ jobs:
         run: |
           TAG_NAME="${VER_TAG}"
           TITLE="Smart Note Calculator ${TAG_NAME}"
-          APK_FILE="release-artifacts/SmartNoteCalculator-${TAG_NAME}-release.apk"
+          APK_FILE="release-artifacts/SmartNoteCalculator.apk"
 
-          NOTES="### Smart Note Calculator ${TAG_NAME} (\`com.notecalculator\`)\n\n- **Signed Release APK:** \`SmartNoteCalculator-${TAG_NAME}-release.apk\` (R8 Full Mode, 120Hz, 16 KB page-size aligned)\n- **Source Code:** Attached automatically as ZIP & TAR.GZ\n- Permanently signed so all future updates install cleanly over previous versions."
+          NOTES="### Smart Note Calculator ${TAG_NAME} (\`com.notecalculator\`)\n\n- **Signed Release APK:** \`SmartNoteCalculator.apk\` (R8 Full Mode, 120Hz, 16 KB page-size aligned)\n- **Source Code:** Attached automatically as ZIP & TAR.GZ\n- Permanently signed so all future updates install cleanly over previous versions."
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
             gh release upload "$TAG_NAME" "$APK_FILE" --clobber
-            gh release edit "$TAG_NAME" --title "$TITLE" --notes "$(printf '%b' "$NOTES")"
+            gh release edit "$TAG_NAME" --title "$TITLE" --notes "$(printf '%b' "$NOTES")" --latest
           else
             gh release create "$TAG_NAME" "$APK_FILE" \
               --title "$TITLE" \
-              --notes "$(printf '%b' "$NOTES")"
+              --notes "$(printf '%b' "$NOTES")" \
+              --latest
           fi
