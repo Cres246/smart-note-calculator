@@ -39,7 +39,7 @@ jobs:
           fi
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Run unit tests via Gradle Wrapper
         run: >
@@ -94,6 +94,27 @@ jobs:
           cp "$APK_SRC" "release-artifacts/SmartNoteCalculator.apk"
 
           ls -lh release-artifacts/
+
+      - name: Install Revyl CLI
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
+        run: |
+          if [ -z "${REVYL_API_KEY}" ]; then
+            echo "REVYL_API_KEY secret not available, skipping Revyl CLI install."
+            exit 0
+          fi
+          curl -fsSL https://revyl.com/install.sh | sh
+          echo "$HOME/.revyl/bin" >> "$GITHUB_PATH"
+
+      - name: Upload signed APK to Revyl
+        env:
+          REVYL_API_KEY: ${{ secrets.REVYL_API_KEY }}
+        run: |
+          if [ -z "${REVYL_API_KEY}" ]; then
+            echo "REVYL_API_KEY secret not available, skipping Revyl upload."
+            exit 0
+          fi
+          revyl build upload --file release-artifacts/SmartNoteCalculator.apk --platform android --app 86a44375-8334-48ce-8190-3644e05749a5 --yes
 
       - name: Publish signed APK to GitHub Release (on v* tag or manual dispatch)
         if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
